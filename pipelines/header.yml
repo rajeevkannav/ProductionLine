@@ -29,6 +29,10 @@ on:
       RAILWAY_APP_URL:
         required: false
       # @endif
+      # @if railway,render
+      MOGRA_PROBE_TOKEN:
+        required: false
+      # @endif
       # @if rails-pg
       RAILS_MASTER_KEY:
         required: false

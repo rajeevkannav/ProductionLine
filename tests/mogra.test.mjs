@@ -1134,3 +1134,40 @@ test('v0.4: both caller templates let a mogra:approved PR label through to the p
   const rails = readFileSync(join(ROOT, 'templates/spoke-rails/.github/workflows/mogra.yml'), 'utf8');
   assert.match(rails, /github\.event_name != 'issues' \|\|/);
 });
+
+test('v0.5: settings probe sends the token only over HTTPS, keeps only well-formed names, and reports each state', async () => {
+  const { probeConfig, summarize, cleanNames, safeProbeUrl } = await import('../src/config-probe.mjs');
+  assert.equal(safeProbeUrl('https://app.example.com/'), 'https://app.example.com/up/config');
+  assert.equal(safeProbeUrl('http://app.example.com'), null);
+  assert.equal(safeProbeUrl('http://localhost:3000'), 'http://localhost:3000/up/config');
+  assert.deepEqual(cleanNames(['RESEND_API_KEY', 'sk_live_abc123', 'A', '$(id)', 42, 'RESEND_API_KEY']), ['RESEND_API_KEY']);
+
+  let seen;
+  const reply = (status, body) => async (url, opts) => { seen = { url, opts }; return { ok: status < 300, status, json: async () => body }; };
+  const ok = await probeConfig({ base: 'https://app.example.com', token: 't0k3n', attempts: 1, fetchImpl: reply(200, { missing: ['RESEND_API_KEY'], optional_missing: ['STRIPE_PRICE_PRO_YEARLY'], values: { RESEND_API_KEY: 're_secret' } }) });
+  assert.deepEqual(ok, { state: 'ok', missing: ['RESEND_API_KEY'], optionalMissing: ['STRIPE_PRICE_PRO_YEARLY'] });
+  assert.equal(seen.opts.headers['X-Mogra-Probe'], 't0k3n');
+  assert.equal(seen.opts.redirect, 'error');
+  const line = summarize(ok);
+  assert.match(line, /Missing settings: `RESEND_API_KEY`\. Features off until set: `STRIPE_PRICE_PRO_YEARLY`/);
+  assert.doesNotMatch(line, /re_secret|t0k3n/);
+
+  assert.equal((await probeConfig({ base: 'https://a.example', token: 't', attempts: 1, fetchImpl: reply(404) })).state, 'not-set-up');
+  assert.equal((await probeConfig({ base: 'https://a.example', token: '', attempts: 1, fetchImpl: reply(200, {}) })).state, 'no-token');
+  assert.equal((await probeConfig({ base: 'http://a.example', token: 't', attempts: 1, fetchImpl: reply(200, {}) })).state, 'insecure-url');
+  assert.equal((await probeConfig({ base: 'https://a.example', token: 't', attempts: 2, delayMs: 1, fetchImpl: async () => { throw new Error('ECONNRESET'); } })).state, 'error');
+  assert.equal(summarize({ state: 'ok', missing: [], optionalMissing: [] }), 'All settings present.');
+  assert.equal(summarize({ state: 'no-token' }), '');
+});
+
+test('v0.5: the settings probe runs only in hosted deliveries, after deploy, and feeds the deploy comment', () => {
+  const rails = delivery('rails');
+  assert.match(rails, /MOGRA_PROBE_TOKEN:\n\s+required: false/);
+  assert.match(rails, /id: config_probe[\s\S]*?continue-on-error: true[\s\S]*?node \.mogra-control-plane\/src\/config-probe\.mjs --url "\$APP_URL"/);
+  assert.ok(rails.indexOf('id: railway_deploy') < rails.indexOf('id: config_probe'));
+  assert.match(rails, /SETTINGS: \$\{\{ steps\.config_probe\.outputs\.summary \}\}/);
+  assert.match(rails, /\[ -z "\$SETTINGS" \] \|\| BODY="\$\(printf '%s\\n\\n%s' "\$BODY" "\$SETTINGS"\)"/);
+  assert.doesNotMatch(delivery('pages-spa'), /MOGRA_PROBE_TOKEN|config_probe/);
+  const caller = readFileSync(join(ROOT, 'templates/spoke-rails/.github/workflows/mogra.yml'), 'utf8');
+  assert.match(caller, /MOGRA_PROBE_TOKEN: \$\{\{ secrets\.MOGRA_PROBE_TOKEN \}\}/);
+});

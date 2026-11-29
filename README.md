@@ -157,7 +157,8 @@ A coding agent with write access is a powerful tool and an attractive target. Th
 | A verified but risky change ships unreviewed | Changes to sign-in, permissions, impersonation, payments, webhooks, secrets or deploy config wait for a `mogra:approved` label from someone with write access, given after the latest commit. |
 | Secrets leak into code, logs or chat | Gitleaks on every PR; tests use generated credentials; setup prompts never ask for a token in chat; generated keys are written to files you control and deleted after you save them. |
 | Workflow injection and over-broad tokens | `permissions: {}` by default and per-job grants; issue fields reach shell steps only through `env`; a fine-grained bot token scoped to the product's repositories. |
-| A factory change breaks every product at once | Products pin a release tag (`mogra.yml@v0.4.0-rails`) instead of following `main`; upgrading is one deliberate change. |
+| A deploy is live but a feature is silently off | After each deploy the line asks the app's token-protected `/up/config` which settings are missing; the app answers with names only, so no production value leaves the host. |
+| A factory change breaks every product at once | Products pin a release tag (`mogra.yml@v0.5.0-rails`) instead of following `main`; upgrading is one deliberate change. |
 | Supply chain | CodeQL and Dependabot on this repository; dependency audits and SBOMs on every product PR; AI keys stay off GitHub with local builds. |
 
 The rules every product issue should carry are in the [Security Baseline](https://github.com/rajeevkannav/ProductionLine/wiki/Security-Baseline). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
@@ -176,9 +177,9 @@ The rules every product issue should carry are in the [Security Baseline](https:
 
 | Delivery | Tag | Pipeline |
 | :--- | :--- | :--- |
-| **Pages SPA**: one app per framework, published together on GitHub Pages | `mogra.yml@v0.4.0-pages-spa` | intake → build → `verify-node-spa` → deploy |
-| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.4.0-rails` | intake → build → `verify-rails-pg` → deploy |
-| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.4.0-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` |
+| **Pages SPA**: one app per framework, published together on GitHub Pages | `mogra.yml@v0.5.0-pages-spa` | intake → build → `verify-node-spa` → deploy |
+| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.5.0-rails` | intake → build → `verify-rails-pg` → deploy |
+| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.5.0-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` |
 
 **Build on your machine with your Claude subscription.** GitHub still verifies, merges, deploys and chains:
 

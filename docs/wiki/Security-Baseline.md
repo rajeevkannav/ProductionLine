@@ -47,4 +47,4 @@ The line enforces some of these on its own (marked **line**). The rest are produ
 - [ ] **Line:** Brakeman, bundler-audit / `npm audit`, CodeQL and an SBOM run on every PR.
 - [ ] **One lockfile**, so CI and production install the same packages.
 - [ ] **Patched libraries have a guard test** that fails when the patched internals change.
-- [ ] **Production config is checked:** mail delivery works (not `:test` at launch), `force_ssl` is on, and `/up` sends `X-App-Revision` so the line can confirm which release is live.
+- [ ] **Production config is checked:** mail delivery works (not `:test` at launch), `force_ssl` is on, `/up` sends `X-App-Revision` so the line can confirm which release is live, and `/up/config` reports missing setting names (never values) to a token-holding caller only.

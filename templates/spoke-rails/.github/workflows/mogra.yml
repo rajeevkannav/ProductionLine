@@ -18,7 +18,7 @@ jobs:
       (github.event.action == 'labeled' && (github.event.label.name == 'mogra:approved' || github.event.label.name == 'mogra:run'))
     # The Rails pipeline: intake -> build -> verify-rails-pg -> deploy (Railway or Render), nothing else.
     # Pinned to a release; move the tag here and in control_plane_ref together.
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.4.0-rails
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.5.0-rails
     permissions:
       contents: write
       issues: write
@@ -27,7 +27,7 @@ jobs:
       security-events: write
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "v0.4.0-rails"
+      control_plane_ref: "v0.5.0-rails"
     secrets:
       MOGRA_BOT_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -36,4 +36,5 @@ jobs:
       RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
       RENDER_APP_URL: ${{ secrets.RENDER_APP_URL }}
       RAILWAY_APP_URL: ${{ secrets.RAILWAY_APP_URL }}
+      MOGRA_PROBE_TOKEN: ${{ secrets.MOGRA_PROBE_TOKEN }}
       RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}

@@ -1,4 +1,4 @@
-# Setup prompt: Rails delivery (`mogra.yml@v0.4.0-rails`, or `@v0.4.0-rails-native` with mobile clients)
+# Setup prompt: Rails delivery (`mogra.yml@v0.5.0-rails`, or `@v0.5.0-rails-native` with mobile clients)
 
 For products that grow one Rails 8 + PostgreSQL + Hotwire app feature by feature, deployed to Railway + Neon (no credit card) or Render, like [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus). Choose mobile clients during setup to use the `rails-native` tag, which adds the Android and iOS (Hotwire Native) verify jobs.
 
@@ -7,14 +7,14 @@ For products that grow one Rails 8 + PostgreSQL + Hotwire app feature by feature
 ---
 
 ````text
-Set up ProductionLine (mogra) in this repository, using the Rails delivery at release v0.4.0.
+Set up ProductionLine (mogra) in this repository, using the Rails delivery at release v0.5.0.
 ProductionLine is an issue-driven software factory: each GitHub Issue becomes a focused change on a
 branch, a PR that GitHub verifies independently (Minitest, RuboCop, Brakeman, bundler-audit,
 Playwright, a 320px reflow UI review, Gitleaks, SBOM), an auto-merge and a deploy. The control plane is the
 public repo rajeevkannav/ProductionLine. This repo will call its reusable workflow
 .github/workflows/mogra.yml at a release tag:
-- v0.4.0-rails: intake -> build -> verify-rails-pg -> deploy
-- v0.4.0-rails-native: the same plus verify-android-apk and verify-ios-xcode (only if I want
+- v0.5.0-rails: intake -> build -> verify-rails-pg -> deploy
+- v0.5.0-rails-native: the same plus verify-android-apk and verify-ios-xcode (only if I want
   Hotwire Native mobile clients)
 
 Work through the steps in order. Keep me informed with one short line per step. Ask before anything
@@ -43,7 +43,7 @@ overwrite an existing file without showing me the difference first.
 1. Product name (default: the repo name).
 2. Hosting: Railway + Neon Postgres, no credit card needed (default), or Render (asks for a card).
 3. Service name on the host (default: the repo name, lowercase, dashes).
-4. Hotwire Native Android/iOS clients? (default: no, add later). Yes -> tag v0.4.0-rails-native.
+4. Hotwire Native Android/iOS clients? (default: no, add later). Yes -> tag v0.5.0-rails-native.
 5. Where builds run:
    a. Local, on my machine with my Claude subscription (default). GitHub still verifies, merges and
       deploys; no AI key is stored on GitHub. -> runtime.build: local, harness: claude-code, model: sonnet
@@ -51,7 +51,7 @@ overwrite an existing file without showing me the difference first.
    c. Cloud, Claude API. -> harness: claude-code (needs ANTHROPIC_API_KEY)
    d. Cloud, OpenAI Codex. -> harness: codex (needs OPENAI_API_KEY)
 6. Human approval before each build (label mogra:approved)? (default: no)
-Below, TAG means v0.4.0-rails or v0.4.0-rails-native from question 4.
+Below, TAG means v0.5.0-rails or v0.5.0-rails-native from question 4.
 
 ## 3. Get the templates from the release
 `git clone --depth 1 --branch TAG https://github.com/rajeevkannav/ProductionLine.git "$TMPDIR/mogra-TAG"`
@@ -59,9 +59,9 @@ Use templates/spoke-rails/ from that clone. Do not take anything from the main b
 
 ## 4. Write the files
 - .github/workflows/mogra.yml: copy templates/spoke-rails/.github/workflows/mogra.yml.
-  - For v0.4.0-rails keep it unchanged.
-  - For v0.4.0-rails-native change both `@v0.4.0-rails` and `control_plane_ref: "v0.4.0-rails"` to
-    v0.4.0-rails-native, and add these four lines under `secrets:`:
+  - For v0.5.0-rails keep it unchanged.
+  - For v0.5.0-rails-native change both `@v0.5.0-rails` and `control_plane_ref: "v0.5.0-rails"` to
+    v0.5.0-rails-native, and add these four lines under `secrets:`:
     ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD,
     each as `NAME: ${{ secrets.NAME }}`.
   - Never pass a secret the called workflow does not declare: GitHub rejects the run.
@@ -106,6 +106,17 @@ mogra:built, mogra:epic, mogra:queued, mogra:next, mogra:regenerate.
   in step 8, and then delete the file.
 - Only for the build option I chose: GEMINI_API_KEY (https://aistudio.google.com/apikey),
   ANTHROPIC_API_KEY or OPENAI_API_KEY, set the same way. Local builds need none.
+- MOGRA_PROBE_TOKEN (optional, recommended once the app has settings like Stripe or email keys):
+  lets the line ask the live app which settings are missing, by name only. You generate it and set
+  the same value in GitHub and on the host, without showing it:
+  ```sh
+  mkdir -p ~/.mogra/keys && umask 077
+  openssl rand -hex 32 > ~/.mogra/keys/REPO.probe.token
+  gh secret set MOGRA_PROBE_TOKEN -R OWNER/REPO < ~/.mogra/keys/REPO.probe.token
+  ```
+  Then add it as the host variable MOGRA_PROBE_TOKEN in step 8 (copy it from the file with
+  `pbcopy < ~/.mogra/keys/REPO.probe.token` on macOS) and delete the file. The app needs a
+  `/up/config` endpoint for it (see the ProductionLine wiki, Delivery: Rails).
 - Mobile (rails-native) only, and only for signed release APKs: the four ANDROID_* secrets.
   Debug APKs are built and published on every verified Android PR without them.
   Debug APKs need none, so these can wait.

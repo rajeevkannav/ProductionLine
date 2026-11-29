@@ -1,4 +1,4 @@
-# Setup prompt: Pages SPA delivery (`mogra.yml@v0.4.0-pages-spa`)
+# Setup prompt: Pages SPA delivery (`mogra.yml@v0.5.0-pages-spa`)
 
 For products that ship one or more static single-page apps (`stacks/<stack>/`) to GitHub Pages, like [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus).
 
@@ -7,11 +7,11 @@ For products that ship one or more static single-page apps (`stacks/<stack>/`) t
 ---
 
 ````text
-Set up ProductionLine (mogra) in this repository, using the Pages SPA delivery at release v0.4.0.
+Set up ProductionLine (mogra) in this repository, using the Pages SPA delivery at release v0.5.0.
 ProductionLine is an issue-driven software factory: each GitHub Issue becomes a branch, a PR that
 GitHub verifies independently, an auto-merge and a GitHub Pages deploy. The control plane is the
 public repo rajeevkannav/ProductionLine. This repo will call its reusable workflow
-.github/workflows/mogra.yml at tag v0.4.0-pages-spa, which runs only: intake -> build ->
+.github/workflows/mogra.yml at tag v0.5.0-pages-spa, which runs only: intake -> build ->
 verify-node-spa -> deploy.
 
 Work through the steps in order. Keep me informed with one short line per step. Ask before anything
@@ -46,13 +46,13 @@ without showing me the difference first.
 5. Custom domain for Pages? (default: none)
 
 ## 3. Get the templates from the release
-`git clone --depth 1 --branch v0.4.0-pages-spa https://github.com/rajeevkannav/ProductionLine.git "$TMPDIR/mogra-v0.4.0-pages-spa"`
+`git clone --depth 1 --branch v0.5.0-pages-spa https://github.com/rajeevkannav/ProductionLine.git "$TMPDIR/mogra-v0.5.0-pages-spa"`
 Use templates/spoke/ from that clone. Do not take anything from the main branch.
 
 ## 4. Write the files
 - .github/workflows/mogra.yml: copy templates/spoke/.github/workflows/mogra.yml unchanged. It must
-  call `rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.4.0-pages-spa` with
-  `control_plane_ref: "v0.4.0-pages-spa"`. Pass only the secrets that file already lists.
+  call `rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.5.0-pages-spa` with
+  `control_plane_ref: "v0.5.0-pages-spa"`. Pass only the secrets that file already lists.
 - .mogra.yaml (new):
   ```yaml
   # ProductionLine (mogra) spoke config. Protected: automated PRs may not change this file.
@@ -76,7 +76,7 @@ Use templates/spoke/ from that clone. Do not take anything from the main branch.
   only if I give them; otherwise point to private vulnerability reporting).
 - .gitignore: add any template lines that are missing; keep mine.
 - If a custom domain was given, write it to public/CNAME.
-- Validate: `node "$TMPDIR/mogra-v0.4.0-pages-spa/src/cli.mjs" validate` must pass if Node 22+ is
+- Validate: `node "$TMPDIR/mogra-v0.5.0-pages-spa/src/cli.mjs" validate` must pass if Node 22+ is
   available; otherwise check the YAML parses.
 
 ## 5. Repository settings (show me the list, apply after I say yes)
@@ -102,12 +102,12 @@ mogra:built, mogra:epic, mogra:queued, mogra:next, mogra:regenerate.
 
 ## 7. Land it
 The workflow only runs from the default branch. Ask me: open a PR (default) or push straight to the
-default branch. Commit message: "chore: set up ProductionLine (mogra) v0.4.0-pages-spa".
+default branch. Commit message: "chore: set up ProductionLine (mogra) v0.5.0-pages-spa".
 
 ## 8. Finish
 - Show a short checklist of what is done and anything still open.
 - If I chose local builds, tell me how to build an issue:
-  `git clone https://github.com/rajeevkannav/ProductionLine.git && cd ProductionLine && git checkout v0.4.0-pages-spa`
+  `git clone https://github.com/rajeevkannav/ProductionLine.git && cd ProductionLine && git checkout v0.5.0-pages-spa`
   then `node src/local-runner.mjs build --repo OWNER/REPO --issue <N>` (needs Node 22+ and the
   `claude` CLI signed in). The PR it opens is labelled mogra:built, which starts verification.
 - Offer to open the first issue from the issue template, e.g. "Build <product> (<first stack>)".
