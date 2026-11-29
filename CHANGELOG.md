@@ -4,6 +4,15 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+### Use this release
+
+Same callers with `v0.5.0-<delivery>` tags. Rails products may pass a new optional secret, `MOGRA_PROBE_TOKEN` (add `MOGRA_PROBE_TOKEN: ${{ secrets.MOGRA_PROBE_TOKEN }}` to the caller's `secrets:`); without it nothing changes.
+
+### Added
+- **Settings check after deploy** (#19): with `MOGRA_PROBE_TOKEN` set as a GitHub secret and as a host variable, the deploy job asks the live app `GET /up/config` (header `X-Mogra-Probe`) which settings are missing and adds their **names** to the issue comment ("Missing settings: …", "Features off until set: …"). Values never leave the host: Railway's API can only read variables with their values, so the app reports names itself instead. The token goes only to HTTPS URLs and never follows redirects; names in the answer are filtered to well-formed variable names. The step never fails a deploy. The app-side contract is in the wiki (*Delivery: Rails → Deploy checks*), the Railway/Render skills and the Security Baseline; the Rails setup prompt shows how to create the token without displaying it.
+
 ## [0.4.0] - 2026-11-29
 
 ### Use this release

@@ -142,6 +142,7 @@ function placeholders(def) {
     ),
     page_url: hasPages ? '${{ steps.deployment.outputs.page_url }}' : "''",
     hosted_status: expr(hosted.map((t) => `steps.${DEPLOY_STEP[t]}.outputs.status`)),
+    settings_summary: hosted.length ? '${{ steps.config_probe.outputs.summary }}' : "''",
     chain_health_gate: def.deploy.includes('railway')
       ? " &&\n          (needs.intake.outputs.deploy_target != 'railway' || steps.railway_deploy.outputs.healthy == 'true')"
       : '',

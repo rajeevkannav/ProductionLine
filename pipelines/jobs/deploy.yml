@@ -244,6 +244,25 @@
           esac
 
       # @endif
+      # @if railway,render
+      - name: Ask the live app which settings are missing
+        # Names only, behind a shared token (src/config-probe.mjs); values never leave the host.
+        id: config_probe
+        if: >-
+          contains(fromJSON('["railway","render"]'), needs.intake.outputs.deploy_target) &&
+          (steps.railway_deploy.outputs.app_url || steps.render_deploy.outputs.app_url) != ''
+        continue-on-error: true
+        env:
+          MOGRA_PROBE_TOKEN: ${{ secrets.MOGRA_PROBE_TOKEN }}
+          APP_URL: ${{ steps.railway_deploy.outputs.app_url || steps.render_deploy.outputs.app_url }}
+        run: |
+          if [ -z "$MOGRA_PROBE_TOKEN" ]; then
+            echo "[mogra] MOGRA_PROBE_TOKEN not set: skipping the settings check."
+            exit 0
+          fi
+          node .mogra-control-plane/src/config-probe.mjs --url "$APP_URL"
+
+      # @endif
       - name: Comment deployment status on Issue
         # The repository_dispatch run that deploys a locally built PR's Pages gets the issue from its payload.
         if: ${{ !cancelled() && (needs.intake.outputs.issue_number || github.event.client_payload.issue_number) != '' }}
@@ -253,11 +272,14 @@
           ISSUE_NUMBER: ${{ needs.intake.outputs.issue_number || github.event.client_payload.issue_number }}
           PAGE_URL: {{page_url}}
           HOSTED_STATUS: {{hosted_status}}
+          SETTINGS: {{settings_summary}}
           DEPLOY_TARGET: ${{ needs.intake.outputs.deploy_target || 'github-pages' }}
           STACK: ${{ needs.intake.outputs.stack || github.event.client_payload.stack }}
         run: |
           if [ "$DEPLOY_TARGET" = "render" ] || [ "$DEPLOY_TARGET" = "railway" ]; then
-            gh issue comment "$ISSUE_NUMBER" -R "$REPO" --body "ProductionLine (\`mogra\`) verified \`${STACK}\` and merged to \`main\`. ${DEPLOY_TARGET^} status: ${HOSTED_STATUS}"
+            BODY="ProductionLine (\`mogra\`) verified \`${STACK}\` and merged to \`main\`. ${DEPLOY_TARGET^} status: ${HOSTED_STATUS}"
+            [ -z "$SETTINGS" ] || BODY="$(printf '%s\n\n%s' "$BODY" "$SETTINGS")"
+            gh issue comment "$ISSUE_NUMBER" -R "$REPO" --body "$BODY"
           elif [ -n "$PAGE_URL" ]; then
             gh issue comment "$ISSUE_NUMBER" -R "$REPO" --body "ProductionLine (\`mogra\`) verified and deployed \`${STACK}\` to GitHub Pages: ${PAGE_URL}"
           fi

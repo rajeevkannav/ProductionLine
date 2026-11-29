@@ -1,6 +1,6 @@
 # Delivery: Rails
 
-**Tag:** `mogra.yml@v0.4.0-rails` · **Pipeline:** intake → build → `verify-rails-pg` → deploy · **Reference:** [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus)
+**Tag:** `mogra.yml@v0.5.0-rails` · **Pipeline:** intake → build → `verify-rails-pg` → deploy · **Reference:** [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus)
 
 For one Rails 8 app (`rails8-pg-hotwire`: PostgreSQL, Hotwire, Tailwind CSS v4, Solid Queue/Cache/Cable on Postgres, no Redis) grown one issue at a time (`outcome.mode: incremental-feature`). The app lives at the repository root.
 
@@ -13,6 +13,7 @@ Paste [setup/rails.md](https://github.com/rajeevkannav/ProductionLine/blob/main/
 | `MOGRA_BOT_TOKEN` | Always. Fine-grained PAT whose repository access includes this repo; Contents, Issues, Pull requests: read and write. |
 | `RAILS_MASTER_KEY` | Always. `openssl rand -hex 16`; mogra encrypts credentials with it during `rails new`. Set the same value on the host. |
 | `RAILWAY_APP_URL` | Railway, recommended: mogra checks `/up` after each merge and only then chains the next issue. |
+| `MOGRA_PROBE_TOKEN` | Optional: the same random value as a GitHub secret and a host variable. After each deploy mogra asks `/up/config` which settings are missing and lists their names in the issue comment (see *Settings check* below). |
 | `RENDER_DEPLOY_HOOK_URL`, `RENDER_APP_URL` | Render target only. |
 | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Cloud builds only. |
 
@@ -36,7 +37,23 @@ Protected paths, Gitleaks, a Postgres 16 service, Minitest, RuboCop, Brakeman, b
 
 The `rails` pipeline has no mobile jobs. When the product starts its Android/iOS clients:
 
-1. In `.github/workflows/mogra.yml`, change both tags to `v0.4.0-rails-native`.
+1. In `.github/workflows/mogra.yml`, change both tags to `v0.5.0-rails-native`.
 2. Pass the four `ANDROID_*` secrets (only needed for signed release APKs; debug APKs need none).
 3. Android issues build locally like Rails ones (`local-runner next`): Claude works only in `clients/android/`. With a JDK and the Android SDK installed, the runner also runs Gradle locally; otherwise GitHub runs it. Each verified Android PR publishes `<repo>-android-debug-apk` on its Actions run.
 4. Open issues labelled `android` / `ios` (or titled `feat(android): …`). They build under `clients/android` (`verify-android-apk`, Ubuntu, debug `.apk` artifact) and `clients/ios` (`verify-ios-xcode`, macOS, Simulator build). A signed `.ipa` needs an Apple Developer account.
+
+## Deploy checks
+
+After a merge, mogra waits for the host, then confirms the release:
+
+- **Which commit is live.** Send `X-App-Revision: <commit SHA>` on every response. Apps bootstrapped by mogra v0.5.0+ do it in `config/initializers/app_revision.rb`; for older apps add:
+  ```ruby
+  revision = ENV["RAILWAY_GIT_COMMIT_SHA"].presence || ENV["RENDER_GIT_COMMIT"].presence
+  Rails.application.config.action_dispatch.default_headers["X-App-Revision"] = revision if revision
+  ```
+- **Settings check** (optional). With `MOGRA_PROBE_TOKEN` set on GitHub and the host, mogra calls `GET /up/config` with the header `X-Mogra-Probe: <token>` and lists the missing setting names in the issue comment. The app's endpoint must:
+  - compare the header with `ENV["MOGRA_PROBE_TOKEN"]` in constant time (`ActiveSupport::SecurityUtils.secure_compare`) and answer **404** when either is blank or they differ;
+  - answer `200` with `{"missing": [...], "optional_missing": [...]}`: names of environment variables only, never values, prefixes or lengths. `missing` is what the app needs to work properly; `optional_missing` is what keeps a feature off;
+  - skip sessions, CSRF and caching, and be rate limited.
+
+  Values never leave the host. A 404 in the comment means the endpoint isn't built yet or the token differs between GitHub and the host.

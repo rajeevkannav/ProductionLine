@@ -51,5 +51,11 @@ The app answered with an older `X-App-Revision`: the new release didn't go live 
 **Notice: `Add an X-App-Revision header`**
 The app can't say which commit it runs, so the line trusts the health check alone. New Rails apps send it from `config/initializers/app_revision.rb`; for an existing app, set `config.action_dispatch.default_headers["X-App-Revision"]` from `RAILWAY_GIT_COMMIT_SHA` (or `RENDER_GIT_COMMIT`).
 
+**Deploy comment: `Settings check: /up/config answered 404`**
+The app has no `/up/config` endpoint yet, or `MOGRA_PROBE_TOKEN` differs between the GitHub secret and the host variable (the endpoint can't say which, by design). See *Deploy checks* in [[Delivery: Rails|Delivery-Rails]].
+
+**Deploy comment: `Missing settings: …`**
+The live app reports those environment variables as unset: set them on the host (Railway → Variables). `Features off until set` lists optional ones.
+
 **Pages shows a stack as "No issue yet"**
 The portal links a stack to an issue only when that issue is labelled `stack:<id>` (intake adds it) or names the stack. Open the issue through the issue form.

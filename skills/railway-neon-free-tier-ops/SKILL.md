@@ -16,6 +16,7 @@ description: Keeps Rails 8 apps deployable on Railway's free plan with Neon free
    - Background work uses `perform_later` only where the feature tolerates delay; prefer inline work for the free tier.
 4. **Health & TLS:**
    - `GET /up` returns HTTP `200` quickly and sends `X-App-Revision: <commit SHA>` (from `RAILWAY_GIT_COMMIT_SHA`, e.g. `config.action_dispatch.default_headers` in an initializer), so mogra can confirm the new release is the one answering. Keep `config.assume_ssl = true` and `config.force_ssl = true` (Railway terminates TLS at its proxy).
+   - Optional settings probe: `GET /up/config` with header `X-Mogra-Probe` equal to `ENV["MOGRA_PROBE_TOKEN"]` (constant-time compare; 404 when blank or different) returns `{"missing": [...], "optional_missing": [...]}` with environment variable **names only**, never values.
    - Outbound SMTP is unreliable on free hosts: use HTTP email APIs (`RESEND_API_KEY`) when present, or a test-mode delivery fallback.
 5. **Data Hygiene:**
    - Neon free storage is small (0.5 GB): rate-limit writes and prune demo data.

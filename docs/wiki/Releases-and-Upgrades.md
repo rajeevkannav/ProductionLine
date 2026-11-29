@@ -11,9 +11,9 @@ Each release `vX.Y.Z` is tagged once per delivery: `vX.Y.Z-pages-spa`, `vX.Y.Z-r
 Change the tag in both places in the spoke's `.github/workflows/mogra.yml`:
 
 ```yaml
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.4.0-pages-spa
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.5.0-pages-spa
     with:
-      control_plane_ref: "v0.4.0-pages-spa"
+      control_plane_ref: "v0.5.0-pages-spa"
 ```
 
 Read the [CHANGELOG](https://github.com/rajeevkannav/ProductionLine/blob/main/CHANGELOG.md) first. If the new release adds or removes secrets, update the `secrets:` block to match: GitHub rejects a call that passes a secret the workflow does not declare.
