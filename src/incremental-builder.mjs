@@ -632,6 +632,7 @@ async function mainClaude({ workdir, stack, model, promptText }) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   main().catch((err) => {
     console.error(`[mogra-incremental] Fatal: ${err.message}`);
-    process.exit(1);
+    // 75 (EX_TEMPFAIL): Claude's usage limit, so the local runner can say "retry after the reset".
+    process.exit(/Claude usage limit reached/.test(err.message) ? 75 : 1);
   });
 }

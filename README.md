@@ -27,16 +27,16 @@ Each kind of product gets its own **delivery**: a pipeline with only the jobs th
 
 | Delivery | Tag | Pipeline | Setup prompt | Reference product |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pages SPA**: one app per framework under `stacks/<stack>/`, published together on GitHub Pages with a showcase portal | `mogra.yml@v0.2.5-pages-spa` | intake → build → `verify-node-spa` → deploy | [setup/pages-spa.md](setup/pages-spa.md) | [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus) |
-| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.2.5-rails` | intake → build → `verify-rails-pg` → deploy | [setup/rails.md](setup/rails.md) | [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus) |
-| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.2.5-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` | [setup/rails.md](setup/rails.md) (answer *yes* to mobile) | |
+| **Pages SPA**: one app per framework under `stacks/<stack>/`, published together on GitHub Pages with a showcase portal | `mogra.yml@v0.3.0-pages-spa` | intake → build → `verify-node-spa` → deploy | [setup/pages-spa.md](setup/pages-spa.md) | [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus) |
+| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.3.0-rails` | intake → build → `verify-rails-pg` → deploy | [setup/rails.md](setup/rails.md) | [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus) |
+| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.3.0-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` | [setup/rails.md](setup/rails.md) (answer *yes* to mobile) | |
 
 ---
 
 ## Why ProductionLine (`mogra`)?
 
 - **One-Prompt Onboarding:** Paste a [setup prompt](setup/) into Claude Code in your product's repository. It asks a few questions, writes the ~25-line workflow caller and `.mogra.yaml`, applies the repository settings and labels after you confirm, and walks you through the tokens without them ever entering the chat.
-- **Only the Jobs You Need:** One pipeline per delivery, pinned by release tag (`mogra.yml@v0.2.5-pages-spa`, `@v0.2.5-rails`), so each product's Actions graph holds only its own jobs and upgrades are a one-tag change.
+- **Only the Jobs You Need:** One pipeline per delivery, pinned by release tag (`mogra.yml@v0.3.0-pages-spa`, `@v0.3.0-rails`), so each product's Actions graph holds only its own jobs and upgrades are a one-tag change.
 - **No Grading Your Own Homework:** Builder, Verifier, Security Auditor, and PR Curator run as isolated roles ([`agents/README.md`](agents/README.md)). Builders cannot weaken tests or modify `.github/workflows/` or `.mogra.yaml`.
 - **Pluggable Models & Harnesses:** Run **Gemini CLI** (Free Tier `gemini-3.1-flash-lite` ready), **Google Antigravity SDK**, **Claude Code**, **OpenAI Codex**, **Goose**, **OpenHands**, or **Aider**—with per-agent model overrides ([`harnesses/README.md`](harnesses/README.md)).
 - **Accessibility & Modern Web Built In:** Enforces WCAG 2.2 AA+, `320px` / 400% zoom zero-overflow reflow, Container Queries, `:has()`, `OKLCH`, `light-dark()`, View Transitions, local-first IndexedDB + `BroadcastChannel`, and `@axe-core/playwright` gates ([`skills/README.md`](skills/README.md)).
@@ -77,7 +77,10 @@ Build on your own machine with your Claude subscription; GitHub still verifies, 
 ```sh
 node src/local-runner.mjs build --repo <owner>/<repo> --issue 17   # build one issue
 node src/local-runner.mjs next  --repo <owner>/<repo>              # build the issue the chain marked mogra:next
+node src/local-runner.mjs refresh --repo <owner>/<repo>            # re-verify open mogra:built PRs after a pipeline upgrade
 ```
+
+The runner finds the `claude` CLI on your PATH or, on macOS, inside the Claude desktop app; set `MOGRA_CLAUDE_BIN` to use another one.
 
 What the runner does:
 
@@ -85,16 +88,20 @@ What the runner does:
 - Runs the issue's allow-listed Generators, then lets Claude Code edit the app and run the tests.
 - Reverts anything outside mogra's rules: protected paths, generated app code, paths outside the issue's Files list, and Gemfile changes other than added gems. A TodoMVC+ stack may only change `stacks/<stack>/`.
 - Runs the same checks as the cloud builder (for Rails against a throwaway PostgreSQL), then pushes one commit and opens a PR labelled `mogra:built`, which starts verification on GitHub.
+- Warns when this checkout's version differs from the tag the product pins (the build would follow different rules from the GitHub verify job), and when a Claude pass goes over its turn limit.
+- If a build fails, including on a Claude usage limit, nothing is pushed and the issue gets `mogra:next` back, so `next` retries it.
+
+How to write issues that build well (size, Files lists, what not to ask for): [Writing Issues](https://github.com/rajeevkannav/ProductionLine/wiki/Writing-Issues).
 
 ### Pin a release and upgrade
 
 Every spoke calls the same reusable workflow, `mogra.yml`, at a tag that names the release and the delivery (see the [delivery table](#about)):
 
 ```yaml
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.5-pages-spa
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.3.0-pages-spa
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "v0.2.5-pages-spa"
+      control_plane_ref: "v0.3.0-pages-spa"
 ```
 
 Move the `uses:` tag and `control_plane_ref` together. Pass only the secrets the delivery declares (see the templates). The pipelines are built from the job fragments in [`pipelines/`](pipelines/) by `node scripts/build-pipelines.mjs`; maintainers cut a release with `node scripts/build-pipelines.mjs --release vX.Y.Z` and push the tags it prints. `mogra-sdlc.yml@main` still runs every job for spokes not yet moved to a tag, and is deprecated.

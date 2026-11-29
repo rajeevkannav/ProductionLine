@@ -4,6 +4,31 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+Lessons from building JumpStart Pro Plus M7–M9 (impersonation, ops, i18n, accessibility, docs) end to end.
+
+### Use this release
+
+Same callers with `v0.3.0-<delivery>` tags (pages-spa, rails, rails-native); no secrets changed. Check out `v0.3.0` for local builds, then run `node src/local-runner.mjs refresh --repo OWNER/REPO` so open `mogra:built` PRs verify on the new tag.
+
+### Added
+- `local-runner refresh`: brings every open `mogra:built` PR up to date with `main` and relabels it, so PRs built before a pipeline upgrade verify on the new tag (this was a manual `gh pr update-branch` + relabel).
+- The local runner finds the `claude` CLI on PATH or, on macOS, the newest copy inside the Claude desktop app; `MOGRA_CLAUDE_BIN` is now optional.
+- The local runner warns when its version differs from the tag the product's workflow pins (the build would follow different rules from the GitHub verify job).
+- Wiki page **Writing Issues**: issue size (~20 files), Files lists, what the line won't do, and how products should credit ProductionLine without documenting its internals.
+- Verify (Rails) warns when a product carries more than one JavaScript lockfile; the production smoke check warns when production mail uses `delivery_method :test` (every email is dropped).
+
+### Changed
+- A failed local build (tests, a crash or a Claude usage limit) gives the issue its `mogra:next` label back and drops `mogra:active`, so `next` retries it. A usage limit is reported as such (builder exit code 75) instead of a bare "Command failed".
+- `next` retries for ~30 seconds when no issue shows as `mogra:next` yet (a label added moments earlier can lag in GitHub's issue list).
+- Each Claude pass reports its turns against the limit and warns when it goes over (`MOGRA_CLAUDE_MAX_TURNS`, default 80).
+- Claude is told that the Gemfile is append-only (edits to existing gem lines are reverted), and the runner names any gem line it restored. Before, an issue asking for a version pin looped through every repair round.
+- Setup prompts and the upgrade guide say that pushing a tag change needs the `workflow` scope.
+
+### Fixed
+- Railway deploys whose GitHub deployment status never leaves `in_progress` stalled the chain and left milestone epics open, although the release was live. After 15 minutes the deploy job now falls back to the app's health check and, when healthy, moves the chain on with a warning.
+
 ## [0.2.5] - 2026-11-29
 
 ### Fixed

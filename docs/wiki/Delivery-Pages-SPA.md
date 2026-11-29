@@ -1,6 +1,6 @@
 # Delivery: Pages SPA
 
-**Tag:** `mogra.yml@v0.2.5-pages-spa` · **Pipeline:** intake → build → `verify-node-spa` → deploy · **Reference:** [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus)
+**Tag:** `mogra.yml@v0.3.0-pages-spa` · **Pipeline:** intake → build → `verify-node-spa` → deploy · **Reference:** [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus)
 
 For products made of one or more static single-page apps. Each stack lives in `stacks/<stack>/` and is published at `https://<owner>.github.io/<repo>/<stack>/`, with a generated portal at the site root.
 

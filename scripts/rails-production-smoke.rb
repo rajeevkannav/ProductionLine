@@ -15,8 +15,13 @@ if ActionMailer::Base.delivery_method == :smtp && ActionMailer::Base.perform_del
   if address.empty? || %w[localhost 127.0.0.1 ::1].include?(address)
     problems << "Production mail uses SMTP to '#{address.empty? ? 'localhost' : address}:#{ActionMailer::Base.smtp_settings[:port] || 25}', " \
                 "which free hosts don't provide (every email send raises, e.g. sign-up returns 500). " \
-                "Set config.action_mailer.delivery_method in config/environments/production.rb (e.g. :test until an HTTP email API is added)."
+                "Set config.action_mailer.delivery_method in config/environments/production.rb (an HTTP email API such as Resend, or :test until one is added; :test drops every email)."
   end
+end
+
+if ActionMailer::Base.delivery_method == :test
+  # Not a failure (it is the safe default before an email API is added), but every email is dropped.
+  puts "::warning::Production mail uses delivery_method :test, so no email is ever sent (confirmations, password resets, invitations). Add an HTTP email API before launch."
 end
 
 Rails.application.reload_routes!

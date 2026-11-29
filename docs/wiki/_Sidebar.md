@@ -2,6 +2,7 @@
 
 - [[Home]]
 - [[How the Line Works|How-the-Line-Works]]
+- [[Writing Issues|Writing-Issues]]
 
 **Deliveries**
 

@@ -11,12 +11,16 @@ Each release `vX.Y.Z` is tagged once per delivery: `vX.Y.Z-pages-spa`, `vX.Y.Z-r
 Change the tag in both places in the spoke's `.github/workflows/mogra.yml`:
 
 ```yaml
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.5-pages-spa
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.3.0-pages-spa
     with:
-      control_plane_ref: "v0.2.5-pages-spa"
+      control_plane_ref: "v0.3.0-pages-spa"
 ```
 
 Read the [CHANGELOG](https://github.com/rajeevkannav/ProductionLine/blob/main/CHANGELOG.md) first. If the new release adds or removes secrets, update the `secrets:` block to match: GitHub rejects a call that passes a secret the workflow does not declare.
+
+Pushing that change needs a GitHub login that may edit workflows. A token without the `workflow` scope is refused with *refusing to allow an OAuth App to create or update workflow*; run `gh auth refresh -s workflow`, or push from a `gh repo clone`.
+
+With local builds, run `node src/local-runner.mjs refresh --repo OWNER/REPO` from a checkout of the new release after the upgrade merges: it brings every open `mogra:built` PR up to date with `main` and relabels it, so each one verifies on the new tag instead of the one it was built against.
 
 Moving from `mogra-sdlc.yml@main`: switch to your delivery's tag, and drop secrets the delivery does not use (for example the `ANDROID_*` secrets on `rails`).
 
