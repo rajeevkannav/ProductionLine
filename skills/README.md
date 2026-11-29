@@ -8,13 +8,42 @@ Skills are small, reusable `SKILL.md` capability contracts injected automaticall
 
 ```mermaid
 flowchart LR
-    S1["issue-stack-router\nTag Stack on Issue"] --> S2["wcag-reflow-a11y\n320px Reflow + WCAG 2.2 AA+"]
-    S2 --> S3["ultra-modern-web-css\nContainer Queries, :has(), OKLCH,\nView Transitions, Popover API"]
-    S3 --> S4["local-first-resilience\nIndexedDB, BroadcastChannel,\nUndo/Redo, PWA"]
-    S4 --> S5["security-hardening\nZero innerHTML/eval, Safe JSON,\nProtected CI Boundary"]
-    S5 --> S6["playwright-a11y-reflow-gate\n320px/768px/1280px + axe-core"]
-    S6 --> S7["evidence-first-reporting\nObserved Command & Metric Ledger"]
+    subgraph ROLES["Agent role"]
+        R1["triage-architect"]
+        R2["frontend-builder"]
+        R3["rails-fullstack-builder"]
+        R4["mobile-native-builder"]
+        R5["qa-reflow-verifier"]
+        R6["security-auditor"]
+    end
+    subgraph CAPS["Capability"]
+        C1["UI system"]
+        C2["Host"]
+    end
+    subgraph SKILLS["Skills"]
+        S1["issue-stack-router"]
+        S2["wcag-reflow-a11y"]
+        S3["ultra-modern-web-css"]
+        S4["local-first-resilience"]
+        S5["security-hardening"]
+        S6["rails-multi-tenant-security"]
+        S7["hotwire-native-mobile"]
+        S8["playwright-a11y-reflow-gate"]
+        S9["evidence-first-reporting"]
+        S10["mckinsey-light-rails-ui / quantumblack-rails-ui"]
+        S11["railway-neon-free-tier-ops / render-free-tier-ops"]
+    end
+    R1 --> S1 & S2 & S3 & S4 & S5
+    R2 --> S2 & S3 & S4 & S5
+    R3 --> S6 & S2 & S5
+    R4 --> S7 & S5
+    R5 --> S8 & S9
+    R6 --> S5 & S6 & S9
+    C1 --> S10
+    C2 --> S11
 ```
+
+Each agent gets the skills its role lists in [`agents/registry.yaml`](../agents/registry.yaml) plus the skills its product's capabilities add; there is no fixed order between skills.
 
 ---
 

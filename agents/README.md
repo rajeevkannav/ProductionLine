@@ -9,23 +9,25 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Issue as GitHub Issue
-    participant Triage as triage-architect + discovery-ideator
-    participant Builder as frontend-builder
+    participant Issue as Issue (write access)
+    participant Triage as discovery-ideator + triage-architect
+    participant Builder as Builder (frontend / rails-fullstack / mobile-native)
     participant Verifier as qa-reflow-verifier
     participant Sec as security-auditor
     participant Curator as pr-curator
 
-    Issue->>Triage: Issue opened (stack label / form)
-    Triage->>Issue: Stamp stack:<id>, metadata & spec
-    Triage->>Builder: Dispatch isolated branch + required skills
-    Builder->>Builder: Implement TodoMVC+ (Reflow + Modern CSS + Local-First)
+    Issue->>Triage: Issue opened (form or stack label)
+    Triage->>Issue: Stamp stack:<id>, delivery and spec
+    Triage->>Builder: Isolated branch + context (conventions, skills for its role)
+    loop until local checks pass
+        Builder->>Builder: Edit code, run tests, guardrails revert off-limits changes
+    end
     Builder->>Verifier: Open PR (Closes #issue)
-    Verifier->>Verifier: Run unit, keyboard E2E, 320px reflow, axe-core
+    Verifier->>Verifier: Clean checkout: tests, lint, reflow / a11y, smoke, mobile builds
     Verifier->>Sec: Pass verification outputs
-    Sec->>Sec: Check protected paths, Gitleaks, npm audit, SBOM
+    Sec->>Sec: Protected paths, Gitleaks, dependency audit, SAST, SBOM
     Sec->>Curator: All gates green
-    Curator->>Issue: Attach Evidence Ledger, auto-merge & deploy Pages
+    Curator->>Issue: Evidence Ledger, merge, deploy (Pages / Railway / Render / artifacts), next sub-issue
 ```
 
 ---

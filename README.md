@@ -12,6 +12,8 @@
 
 **Set up a product with one prompt:** [Pages SPA](setup/pages-spa.md) · [Rails](setup/rails.md) · [Wiki](https://github.com/rajeevkannav/ProductionLine/wiki)
 
+<img src="docs/assets/production-line.svg" alt="An issue moves through intake, context, harness, guardrails, checks with repair rounds, independent verification and deploy; then the next sub-issue starts." width="100%">
+
 </div>
 
 ---
@@ -34,16 +36,32 @@ The agent writes the code; the factory decides what it sees, what it may change,
 ## The factory
 
 ```mermaid
-flowchart LR
-    I["Issue\n(by someone with write access)"] --> IN["Intake & router\nstack, delivery, gates"]
-    IN --> CX["Context\nissue + conventions + skills"]
-    CX --> H["Harness\nClaude Code · Gemini · …"]
-    H --> G["Guardrails\nrevert what is not allowed"]
-    G --> R["Checks & repair rounds\ntests, linters, smoke"]
-    R --> PR["Pull request"]
-    PR --> V["Independent verify\nclean checkout, every gate"]
-    V --> D["Merge → deploy → health check"]
-    D --> C["Chain\nnext sub-issue"]
+flowchart TB
+    subgraph PRODUCT["Product repository (spoke)"]
+        ISSUE["Issue form<br/>Context · Outcome · Files · Acceptance"]
+        CALLER["Workflow caller pinned to a release tag<br/>plus .mogra.yaml"]
+    end
+
+    subgraph PLANE["ProductionLine"]
+        INTAKE["Intake & router<br/>write-access check · stack · delivery"]
+        CTX["Context assembly<br/>conventions · skills by role · generators"]
+        subgraph BUILD["Build (one of)"]
+            CLOUD["Cloud builder<br/>GitHub runner · Gemini or other harness"]
+            LOCAL["Local runner<br/>your machine · Claude Code subscription"]
+        end
+        GUARD["Guardrails & repair rounds<br/>checkpoint → revert off-limits → tests → fix"]
+        VERIFY["Independent verify job<br/>node-spa · rails-pg · android-apk · ios-xcode"]
+        DEPLOY["Merge & deploy<br/>Pages · Railway + Neon · Render · APK/IPA"]
+        CHAIN["Sub-issue chain<br/>next issue · close finished milestones"]
+    end
+
+    ISSUE --> CALLER --> INTAKE --> CTX
+    CTX --> CLOUD & LOCAL
+    CLOUD & LOCAL --> GUARD
+    GUARD -->|"pull request"| VERIFY
+    VERIFY -->|"all gates green"| DEPLOY
+    DEPLOY -->|"health check passes"| CHAIN
+    CHAIN -->|"next issue"| ISSUE
 ```
 
 | Component | What it does | Where |
