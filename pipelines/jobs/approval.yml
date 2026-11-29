@@ -1,0 +1,40 @@
+  approval:
+    # Verified PRs merge on their own unless they change security-sensitive code (src/approval-gate.mjs):
+    # those wait for someone with write access to label the PR mogra:approved after its latest commit.
+    needs: [intake, discover-spec-build]
+    if: >-
+      always() && needs.intake.outputs.hitl_enabled == 'false' &&
+      needs.discover-spec-build.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      hold: ${{ steps.gate.outputs.hold }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.control_plane_repo }}
+          ref: ${{ inputs.control_plane_ref }}
+          path: control-plane
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Hold security-sensitive changes for approval
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.discover-spec-build.outputs.pr_number }}
+        run: |
+          # The product's settings (gates.approval_for_sensitive_changes, approval.sensitive_paths) live in
+          # .mogra.yaml on main; the PR cannot change them (protected path).
+          mkdir -p /tmp/spoke-config
+          gh api "repos/${REPO}/contents/.mogra.yaml?ref=main" -H "Accept: application/vnd.github.raw" > /tmp/spoke-config/.mogra.yaml 2>/dev/null \
+            || rm -f /tmp/spoke-config/.mogra.yaml
+          node control-plane/src/approval-gate.mjs --repo "$REPO" --pr "$PR_NUMBER" \
+            --config-dir /tmp/spoke-config --control-plane control-plane

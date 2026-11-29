@@ -76,6 +76,18 @@ sleepApplication = true
 TOML
 fi
 
+# Every response (including /up) names the running commit, so mogra can confirm which release is live.
+if [ "$DEPLOY_TARGET" = "render" ] || [ "$DEPLOY_TARGET" = "railway" ]; then
+  cat > config/initializers/app_revision.rb <<'RUBY'
+# frozen_string_literal: true
+
+# The commit this release was built from (set by the host), sent as X-App-Revision on every response.
+# ProductionLine (mogra) reads it on /up after a deploy to confirm the new release is live.
+revision = ENV["RAILWAY_GIT_COMMIT_SHA"].presence || ENV["RENDER_GIT_COMMIT"].presence
+Rails.application.config.action_dispatch.default_headers["X-App-Revision"] = revision if revision
+RUBY
+fi
+
 for f in bin/rails config/application.rb config/credentials.yml.enc Gemfile.lock package.json yarn.lock; do
   [ -e "$f" ] || { echo "[mogra] bootstrap failed: missing $f" >&2; exit 1; }
 done

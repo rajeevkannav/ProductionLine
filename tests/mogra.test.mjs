@@ -836,15 +836,15 @@ test('completeness gate rejects placeholder TodoMVC+ stubs', () => {
 
 test('each delivery pipeline carries only its own jobs, steps, secrets and permissions', () => {
   const jobsOf = (yml) => [...yml.matchAll(/^  ([a-z-]+):$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobsOf(PAGES_PIPELINE), ['intake', 'discover-spec-build', 'verify-node-spa', 'deploy']);
-  assert.deepEqual(jobsOf(RAILS_PIPELINE), ['intake', 'discover-spec-build', 'verify-rails-pg', 'deploy']);
+  assert.deepEqual(jobsOf(PAGES_PIPELINE), ['intake', 'discover-spec-build', 'verify-node-spa', 'approval', 'deploy']);
+  assert.deepEqual(jobsOf(RAILS_PIPELINE), ['intake', 'discover-spec-build', 'verify-rails-pg', 'approval', 'deploy']);
   for (const id of ['pages-spa', 'rails']) assert.equal(DELIVERIES.find((d) => d.id === id).file, 'mogra.yml');
 
   assert.doesNotMatch(PAGES_PIPELINE, /RAILS_MASTER_KEY|RAILWAY_APP_URL|ANDROID_|setup-ruby|railway_deploy|render_deploy|deployments: read/);
   assert.match(PAGES_PIPELINE, /name: \$\{\{ github\.event_name != 'pull_request' && 'github-pages' \|\| '' \}\}/);
-  assert.match(PAGES_PIPELINE, /needs: \[intake, discover-spec-build, verify-node-spa\]/);
+  assert.match(PAGES_PIPELINE, /needs: \[intake, discover-spec-build, verify-node-spa, approval\]/);
   assert.doesNotMatch(RAILS_PIPELINE, /ANDROID_|upload-pages-artifact|pages: write|id-token: write|pages-portal\.mjs/);
-  assert.match(RAILS_PIPELINE, /needs: \[intake, discover-spec-build, verify-rails-pg\]/);
+  assert.match(RAILS_PIPELINE, /needs: \[intake, discover-spec-build, verify-rails-pg, approval\]/);
   // A spoke pinned to the wrong delivery fails loudly at intake instead of skipping verification.
   assert.match(PAGES_PIPELINE, /case ",node-spa," in/);
   assert.match(RAILS_PIPELINE, /case ",railway,render," in/);
@@ -852,7 +852,7 @@ test('each delivery pipeline carries only its own jobs, steps, secrets and permi
 
   // main keeps the all-jobs pipeline for spokes not yet on a delivery tag, regenerated from the same fragments.
   assert.equal(readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8'), renderPipeline(LEGACY_PIPELINE));
-  assert.deepEqual(jobsOf(renderPipeline(LEGACY_PIPELINE)).length, 7);
+  assert.deepEqual(jobsOf(renderPipeline(LEGACY_PIPELINE)).length, 8);
 
   assert.equal(applyConditionals('a\n  # @if x,y\nb\n  # @endif\nc', new Set(['y'])), 'a\nb\nc');
   assert.equal(applyConditionals('a\n# @if x\nb\n# @endif', new Set()), 'a');
@@ -1031,11 +1031,15 @@ test('learnings v0.3: the runner warns when its version differs from the product
   assert.equal(await nextIssue('o/r', { attempts: 2, delayMs: 1, list: () => '' }), null);
 });
 
-test('learnings v0.3: Railway deploy falls back to the live health check when the GitHub status never settles', () => {
+test('Railway deploy confirms the live commit via X-App-Revision, and falls back to health without the header', () => {
   const rails = delivery('rails');
-  assert.match(rails, /still reads '\$\{STATE:-missing\}' after 15 minutes, but \$\{RAILWAY_APP_URL\} is live and healthy/);
-  const fallback = rails.slice(rails.indexOf('            *)\n              # Railway'));
-  assert.match(fallback.slice(0, 900), /echo "healthy=true"/);
+  assert.match(rails, /node \.mogra-control-plane\/src\/live-revision\.mjs --url "\$\{RAILWAY_APP_URL%\/\}\$\{HEALTH_PATH\}" --sha "\$SHA"/);
+  const cases = rails.slice(rails.indexOf('case "$LIVE" in'));
+  assert.match(cases, /match\)\n\s+echo "healthy=true"/);
+  assert.match(cases, /mismatch\)\n(?:(?!healthy=true)[\s\S])*?;;/);
+  assert.match(cases, /no-header\)[\s\S]*?echo "healthy=true"[\s\S]*?X-App-Revision/);
+  // The script is checked out before the Railway step runs.
+  assert.ok(rails.indexOf('path: .mogra-control-plane') < rails.indexOf('live-revision.mjs'));
 });
 
 test('learnings v0.3: the lockfile check runs under bash -e with zero, one and two lockfiles', () => {
@@ -1059,4 +1063,67 @@ test('learnings v0.3: the lockfile check runs under bash -e with zero, one and t
 test('learnings v0.3: the production smoke check warns when mail is dropped by delivery_method :test', () => {
   const smoke = readFileSync(join(ROOT, 'scripts/rails-production-smoke.rb'), 'utf8');
   assert.match(smoke, /delivery_method == :test[\s\S]*::warning::Production mail uses delivery_method :test/);
+});
+
+test('v0.4: live revision check matches the merge commit, retries a stale release, and treats junk headers as unknown', async () => {
+  const { checkLiveRevision, cleanRevision, sameCommit } = await import('../src/live-revision.mjs');
+  const sha = 'abcdef1234567890abcdef1234567890abcdef12';
+  const reply = (status, revision) => ({ ok: status < 300, status, headers: new Headers(revision === undefined ? {} : { 'X-App-Revision': revision }) });
+  const seq = (...replies) => { let i = 0; return async () => { const r = replies[Math.min(i, replies.length - 1)]; i += 1; if (r instanceof Error) throw r; return r; }; };
+  const run = (fetchImpl, attempts = 3) => checkLiveRevision({ url: 'https://x/up', sha, attempts, delayMs: 1, fetchImpl });
+
+  assert.deepEqual(await run(seq(reply(200, 'abcdef1'))), { state: 'match', revision: 'abcdef1' });
+  assert.deepEqual(await run(seq(reply(200, '1111111'), reply(200, sha))), { state: 'match', revision: sha });
+  assert.deepEqual(await run(seq(reply(200, '1111111'))), { state: 'mismatch', revision: '1111111' });
+  assert.deepEqual(await run(seq(reply(200, undefined))), { state: 'no-header', revision: null });
+  assert.deepEqual(await run(seq(new Error('ECONNREFUSED'), reply(503, undefined))), { state: 'down', revision: null });
+  assert.deepEqual(await run(seq(reply(200, '$(rm -rf /)'))), { state: 'mismatch', revision: null });
+  assert.equal(cleanRevision('ABCDEF1'), 'abcdef1');
+  assert.equal(cleanRevision('main'), null);
+  assert.equal(sameCommit('abcdef1', sha), true);
+  assert.equal(sameCommit('abcdef2', sha), false);
+});
+
+test('v0.4: approval gate flags security-sensitive files only, and honours product overrides', async () => {
+  const { sensitiveFiles, sensitiveRules } = await import('../src/approval-gate.mjs');
+  const files = [
+    'app/controllers/staff/impersonations_controller.rb',
+    'app/controllers/stripe_webhooks_controller.rb',
+    'app/controllers/concerns/account_authorization.rb',
+    'config/initializers/active_record_encryption.rb',
+    'app/models/two_factor.rb',
+    'Dockerfile',
+    'app/views/pages/home.html.erb',
+    'app/models/footprint.rb',
+    'config/locales/en.yml',
+    'test/controllers/sessions_controller_test.rb',
+    'docs/wiki/Billing.md',
+  ];
+  assert.deepEqual(sensitiveFiles(files), files.slice(0, 6));
+  assert.deepEqual(sensitiveFiles(files, sensitiveRules({ approval: { sensitive_paths: ['app/views/**'] } })), ['app/views/pages/home.html.erb']);
+  assert.deepEqual(sensitiveFiles(files, sensitiveRules({ approval: { sensitive_paths: [] } })), []);
+});
+
+test('v0.4: approval needs a mogra:approved label by someone with write access, after the latest commit', async () => {
+  const { evaluateApproval } = await import('../src/approval-gate.mjs');
+  const sensitive = ['app/models/session.rb'];
+  const commit = '2026-11-29T10:00:00Z';
+  assert.equal(evaluateApproval({ sensitive: [] }).hold, false);
+  assert.equal(evaluateApproval({ sensitive, enabled: false }).hold, false);
+  assert.equal(evaluateApproval({ sensitive, approval: null }).hold, true);
+  assert.equal(evaluateApproval({ sensitive, approval: { labeledAt: '2026-11-29T11:00:00Z', actorPermission: 'triage', headCommittedAt: commit } }).hold, true);
+  assert.equal(evaluateApproval({ sensitive, approval: { labeledAt: '2026-11-29T09:00:00Z', actorPermission: 'admin', headCommittedAt: commit } }).hold, true);
+  assert.equal(evaluateApproval({ sensitive, approval: { labeledAt: '2026-11-29T11:00:00Z', actorPermission: 'write', headCommittedAt: commit } }).hold, false);
+});
+
+test('v0.4: deploy waits for the approval job, and a mogra:approved label re-runs a locally built PR', () => {
+  for (const id of ['pages-spa', 'rails', 'rails-native']) {
+    const yml = delivery(id);
+    assert.match(yml, /needs\.approval\.result == 'success' &&\n\s+needs\.approval\.outputs\.hold != 'true'/);
+    assert.match(yml, /node control-plane\/src\/approval-gate\.mjs --repo "\$REPO" --pr "\$PR_NUMBER"/);
+    assert.match(yml, /github\.event\.label\.name == 'mogra:built' \|\| github\.event\.label\.name == 'mogra:approved'/);
+    // The approval job never sees secrets beyond the bot token.
+    const job = yml.slice(yml.indexOf('\n  approval:'), yml.indexOf('\n  deploy:'));
+    assert.doesNotMatch(job, /RAILS_MASTER_KEY|API_KEY|ANDROID_/);
+  }
 });

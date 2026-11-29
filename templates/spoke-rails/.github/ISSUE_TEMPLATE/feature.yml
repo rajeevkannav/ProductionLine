@@ -58,6 +58,9 @@ body:
       value: |
         - [ ] Minitest unit/integration coverage for new behavior
         - [ ] Tenant isolation: Account A cannot read or write Account B records
+        - [ ] Anything a user may not see returns 404 (signed out and signed in without access)
+        - [ ] Sensitive actions need sudo; sign-in, reset and token endpoints are rate limited
+        - [ ] No secrets in tests or responses (Gitleaks clean); more rules: ProductionLine wiki, Security Baseline
         - [ ] Brakeman, bundler-audit, Gitleaks clean
         - [ ] WCAG 2.2 AA (axe zero violations) and 320px zero-overflow on touched pages
         - [ ] Deploys to Railway and /up returns 200

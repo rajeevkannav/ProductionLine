@@ -55,7 +55,7 @@ jobs:
        !contains(github.event.issue.labels.*.name, 'mogra:epic') &&
        !(github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'mogra:queued'))) ||
       (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name == 'mogra:built' &&
+       (github.event.label.name == 'mogra:built' || github.event.label.name == 'mogra:approved') &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login == github.repository_owner &&
        startsWith(github.event.pull_request.head.ref, 'mogra/issue-'))
@@ -707,13 +707,56 @@ jobs:
             xcodebuild -project "$PROJ" -scheme "$SCHEME" -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' build
           fi
 
+  approval:
+    # Verified PRs merge on their own unless they change security-sensitive code (src/approval-gate.mjs):
+    # those wait for someone with write access to label the PR mogra:approved after its latest commit.
+    needs: [intake, discover-spec-build]
+    if: >-
+      always() && needs.intake.outputs.hitl_enabled == 'false' &&
+      needs.discover-spec-build.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      hold: ${{ steps.gate.outputs.hold }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.control_plane_repo }}
+          ref: ${{ inputs.control_plane_ref }}
+          path: control-plane
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Hold security-sensitive changes for approval
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.discover-spec-build.outputs.pr_number }}
+        run: |
+          # The product's settings (gates.approval_for_sensitive_changes, approval.sensitive_paths) live in
+          # .mogra.yaml on main; the PR cannot change them (protected path).
+          mkdir -p /tmp/spoke-config
+          gh api "repos/${REPO}/contents/.mogra.yaml?ref=main" -H "Accept: application/vnd.github.raw" > /tmp/spoke-config/.mogra.yaml 2>/dev/null \
+            || rm -f /tmp/spoke-config/.mogra.yaml
+          node control-plane/src/approval-gate.mjs --repo "$REPO" --pr "$PR_NUMBER" \
+            --config-dir /tmp/spoke-config --control-plane control-plane
+
   deploy:
-    needs: [intake, discover-spec-build, verify-node-spa, verify-rails-pg, verify-android-apk, verify-ios-xcode]
+    needs: [intake, discover-spec-build, verify-node-spa, verify-rails-pg, verify-android-apk, verify-ios-xcode, approval]
     if: >-
       (always() && github.event_name == 'repository_dispatch') ||
       (always() &&
        needs.intake.outputs.hitl_enabled == 'false' &&
        needs.discover-spec-build.outputs.pr_number != '' &&
+       needs.approval.result == 'success' &&
+       needs.approval.outputs.hold != 'true' &&
        (needs.verify-node-spa.result == 'success' || needs.verify-node-spa.result == 'skipped') &&
        (needs.verify-rails-pg.result == 'success' || needs.verify-rails-pg.result == 'skipped') &&
        (needs.verify-android-apk.result == 'success' || needs.verify-android-apk.result == 'skipped') &&
@@ -911,38 +954,40 @@ jobs:
             sleep 15
           done
           case "$STATE" in
-            success)
-              if [ -z "$RAILWAY_APP_URL" ]; then
-                echo "status=Deployed ${SHORT} on Railway (set RAILWAY_APP_URL to check ${HEALTH_PATH})" >> "$GITHUB_OUTPUT"
-              else
-                HEALTHY=""
-                # The new release may still be switching over or waking from sleep: retry for ~2 minutes.
-                for j in $(seq 1 8); do
-                  if curl -fsS --max-time 30 "${RAILWAY_APP_URL%/}${HEALTH_PATH}" >/dev/null 2>&1; then HEALTHY=1; break; fi
-                  sleep 15
-                done
-                if [ -n "$HEALTHY" ]; then
-                  echo "healthy=true" >> "$GITHUB_OUTPUT"
-                  echo "status=Deployed ${SHORT}; live and healthy at ${RAILWAY_APP_URL}" >> "$GITHUB_OUTPUT"
-                else
-                  echo "status=Deployed ${SHORT}, but ${HEALTH_PATH} did not return 200 within 2 minutes at ${RAILWAY_APP_URL}" >> "$GITHUB_OUTPUT"
-                  echo "::warning::${RAILWAY_APP_URL%/}${HEALTH_PATH} not healthy after deploy"
-                fi
-              fi ;;
             failure|error)
               echo "status=Railway deploy of ${SHORT} FAILED; check the Railway deploy logs" >> "$GITHUB_OUTPUT"
               echo "::error::Railway deploy of ${SHORT} failed"
               exit 1 ;;
+          esac
+          if [ -z "$RAILWAY_APP_URL" ]; then
+            if [ "$STATE" = "success" ]; then
+              echo "status=Deployed ${SHORT} on Railway (set RAILWAY_APP_URL to check ${HEALTH_PATH})" >> "$GITHUB_OUTPUT"
+            else
+              echo "status=Merged ${SHORT}; Railway deploy not finished after 15 minutes (or no Railway GitHub deployment found)" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          # Ask the app which commit it runs (X-App-Revision on the health path); the new release may still
+          # be switching over or waking from sleep, so live-revision retries for ~3 minutes.
+          read -r LIVE REV < <(node .mogra-control-plane/src/live-revision.mjs --url "${RAILWAY_APP_URL%/}${HEALTH_PATH}" --sha "$SHA" --attempts 12 --delay-ms 15000)
+          NOTE=""
+          [ "$STATE" = "success" ] || NOTE=" (Railway's GitHub deployment status still reads '${STATE:-missing}')"
+          case "$LIVE" in
+            match)
+              echo "healthy=true" >> "$GITHUB_OUTPUT"
+              echo "status=Deployed ${SHORT}; live and healthy at ${RAILWAY_APP_URL}, running ${SHORT}${NOTE}" >> "$GITHUB_OUTPUT" ;;
+            mismatch)
+              echo "status=Merged ${SHORT}, but ${RAILWAY_APP_URL} still runs ${REV:0:7} after 3 minutes${NOTE}" >> "$GITHUB_OUTPUT"
+              echo "::warning::${RAILWAY_APP_URL} runs ${REV:0:7}, not ${SHORT}" ;;
+            no-header)
+              # The app cannot say which commit it runs: a healthy answer counts as deployed.
+              echo "healthy=true" >> "$GITHUB_OUTPUT"
+              echo "status=Deployed ${SHORT}; live and healthy at ${RAILWAY_APP_URL}${NOTE}" >> "$GITHUB_OUTPUT"
+              echo "::notice::Add an X-App-Revision header (the running commit SHA) to ${HEALTH_PATH} so mogra can confirm which commit is live"
+              [ -z "$NOTE" ] || echo "::warning::Railway's deployment status for ${SHORT} is '${STATE:-missing}' after 15 minutes; ${HEALTH_PATH} is healthy, so the chain moves on" ;;
             *)
-              # Railway's GitHub deployment status sometimes never leaves "in_progress" although the release
-              # is live. Fall back to the app itself so the chain is not stuck: healthy counts as deployed.
-              if [ -n "$RAILWAY_APP_URL" ] && curl -fsS --max-time 30 "${RAILWAY_APP_URL%/}${HEALTH_PATH}" >/dev/null 2>&1; then
-                echo "healthy=true" >> "$GITHUB_OUTPUT"
-                echo "status=Merged ${SHORT}; Railway's GitHub deployment still reads '${STATE:-missing}' after 15 minutes, but ${RAILWAY_APP_URL} is live and healthy" >> "$GITHUB_OUTPUT"
-                echo "::warning::Railway's deployment status for ${SHORT} is '${STATE:-missing}' after 15 minutes; ${HEALTH_PATH} is healthy, so the chain moves on"
-              else
-                echo "status=Merged ${SHORT}; Railway deploy not finished after 15 minutes (or no Railway GitHub deployment found)" >> "$GITHUB_OUTPUT"
-              fi ;;
+              echo "status=Merged ${SHORT}, but ${HEALTH_PATH} did not return 200 within 3 minutes at ${RAILWAY_APP_URL}${NOTE}" >> "$GITHUB_OUTPUT"
+              echo "::warning::${RAILWAY_APP_URL%/}${HEALTH_PATH} not healthy after deploy" ;;
           esac
 
       - name: Comment deployment status on Issue
