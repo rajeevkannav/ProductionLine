@@ -178,5 +178,6 @@ export const CONVENTIONS = Object.freeze({
     sbom_required: true,
     rails_sast_required: true,
     auto_merge_on_all_gates_green: true,
+    approval_for_sensitive_changes: true,
   },
 });

@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.mjs';
 import { SUPPORTED_STACKS } from './conventions.mjs';
 import { resolveAgentPlan } from './harness-runner.mjs';
+import { APPROVED_LABEL, sensitiveFiles, sensitiveRules } from './approval-gate.mjs';
 import { buildIssueUpdate } from './issue-router.mjs';
 
 const CONTROL_PLANE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -304,14 +305,22 @@ async function buildLocked({ repo, issue, model, keep, state = {} }) {
       const url = sh('gh', ['pr', 'create', '-R', repo, '--base', 'main', '--head', branch, '--title', title, '--body', `Closes #${issue}\n\nBuilt locally by ProductionLine (\`mogra\`) with Claude Code (\`${effectiveModel}\`); GitHub runs the independent verification, merge and deploy.`]);
       pr = url.split('/').pop();
     }
-    // (Re)apply the label so the verify workflow runs for this push.
-    try {
-      sh('gh', ['pr', 'edit', pr, '-R', repo, '--remove-label', BUILT_LABEL]);
-    } catch {
-      /* not labelled yet */
+    // (Re)apply the label so the verify workflow runs for this push. An approval given for an earlier
+    // commit does not carry over (the approval gate also checks this).
+    for (const label of [BUILT_LABEL, APPROVED_LABEL]) {
+      try {
+        sh('gh', ['pr', 'edit', pr, '-R', repo, '--remove-label', label]);
+      } catch {
+        /* not labelled */
+      }
     }
     sh('gh', ['pr', 'edit', pr, '-R', repo, '--add-label', BUILT_LABEL]);
     log(`PR #${pr} pushed and labelled ${BUILT_LABEL}: GitHub now verifies, merges, deploys and marks the next issue.`);
+    const changed = sh('git', ['-C', worktree, 'diff', '--name-only', 'origin/main...HEAD']).split('\n').filter(Boolean);
+    const sensitive = config.gates?.approval_for_sensitive_changes === false ? [] : sensitiveFiles(changed, sensitiveRules(config));
+    if (sensitive.length) {
+      log(`This change touches security-sensitive code (${sensitive.slice(0, 5).join(', ')}${sensitive.length > 5 ? ', …' : ''}): after verification it waits for you to review it and add the ${APPROVED_LABEL} label.`);
+    }
     return { pr: Number(pr), branch };
   } finally {
     pg?.stop();

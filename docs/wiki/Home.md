@@ -8,9 +8,9 @@ This wiki holds the detailed, per-product guides. Anything that must match a rel
 
 | Delivery | Use it for | Tag | Guide |
 | :--- | :--- | :--- | :--- |
-| Pages SPA | Static single-page apps on GitHub Pages | `mogra.yml@v0.3.0-pages-spa` | [[Delivery: Pages SPA|Delivery-Pages-SPA]] |
-| Rails | One Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.3.0-rails` | [[Delivery: Rails|Delivery-Rails]] |
-| Rails + Hotwire Native | The Rails app plus Android and iOS clients | `mogra.yml@v0.3.0-rails-native` | [[Delivery: Rails|Delivery-Rails#mobile-clients-rails-native]] |
+| Pages SPA | Static single-page apps on GitHub Pages | `mogra.yml@v0.4.0-pages-spa` | [[Delivery: Pages SPA|Delivery-Pages-SPA]] |
+| Rails | One Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.4.0-rails` | [[Delivery: Rails|Delivery-Rails]] |
+| Rails + Hotwire Native | The Rails app plus Android and iOS clients | `mogra.yml@v0.4.0-rails-native` | [[Delivery: Rails|Delivery-Rails#mobile-clients-rails-native]] |
 
 Every spoke calls the same file, `.github/workflows/mogra.yml`; the tag picks the release and the delivery. Each delivery's pipeline holds only its own jobs, so a static web app never shows Rails or mobile jobs.
 
@@ -25,5 +25,6 @@ Open the product repository in Claude Code, paste the setup prompt for your deli
 
 - [[How the Line Works|How-the-Line-Works]]: jobs, labels, local vs cloud builds, sub-issue chains
 - [[Writing Issues|Writing-Issues]]: sizing issues, Files lists, what the line will not do, documenting your product
+- [[Security Baseline|Security-Baseline]]: the security rules to put in every product issue's acceptance criteria
 - [[Releases and Upgrades|Releases-and-Upgrades]]: tags, upgrading a product, cutting a release
 - [[Troubleshooting]]: the errors people actually hit

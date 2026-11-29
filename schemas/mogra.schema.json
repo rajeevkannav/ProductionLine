@@ -2,28 +2,49 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ProductionLine (mogra) Configuration",
   "type": "object",
-  "required": ["version"],
+  "required": [
+    "version"
+  ],
   "properties": {
-    "version": { "type": "integer", "const": 1 },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
     "factory": {
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "codename": { "type": "string" },
-        "control_plane_repo": { "type": "string" }
+        "name": {
+          "type": "string"
+        },
+        "codename": {
+          "type": "string"
+        },
+        "control_plane_repo": {
+          "type": "string"
+        }
       }
     },
     "human_in_the_loop": {
       "type": "object",
       "properties": {
-        "enabled": { "type": "boolean" },
+        "enabled": {
+          "type": "boolean"
+        },
         "checkpoints": {
           "type": "object",
           "properties": {
-            "discovery_approval": { "type": "boolean" },
-            "spec_approval": { "type": "boolean" },
-            "pr_review_required": { "type": "boolean" },
-            "release_approval": { "type": "boolean" }
+            "discovery_approval": {
+              "type": "boolean"
+            },
+            "spec_approval": {
+              "type": "boolean"
+            },
+            "pr_review_required": {
+              "type": "boolean"
+            },
+            "release_approval": {
+              "type": "boolean"
+            }
           }
         }
       }
@@ -33,11 +54,34 @@
       "properties": {
         "harness": {
           "type": "string",
-          "enum": ["antigravity", "gemini-cli", "claude-code", "codex", "goose", "openhands", "aider"]
+          "enum": [
+            "antigravity",
+            "gemini-cli",
+            "claude-code",
+            "codex",
+            "goose",
+            "openhands",
+            "aider"
+          ]
         },
-        "build": { "type": "string", "enum": ["cloud", "local"] },
-        "model": { "type": "string" },
-        "sandbox": { "type": "string", "enum": ["worktree", "docker", "github-runner"] }
+        "build": {
+          "type": "string",
+          "enum": [
+            "cloud",
+            "local"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "sandbox": {
+          "type": "string",
+          "enum": [
+            "worktree",
+            "docker",
+            "github-runner"
+          ]
+        }
       }
     },
     "agents": {
@@ -47,19 +91,35 @@
         "properties": {
           "harness": {
             "type": "string",
-            "enum": ["antigravity", "gemini-cli", "claude-code", "codex", "goose", "openhands", "aider", "deterministic-ci"]
+            "enum": [
+              "antigravity",
+              "gemini-cli",
+              "claude-code",
+              "codex",
+              "goose",
+              "openhands",
+              "aider",
+              "deterministic-ci"
+            ]
           },
-          "model": { "type": "string" }
+          "model": {
+            "type": "string"
+          }
         }
       }
     },
     "outcome": {
       "type": "object",
       "properties": {
-        "blueprint": { "type": "string" },
+        "blueprint": {
+          "type": "string"
+        },
         "mode": {
           "type": "string",
-          "enum": ["greenfield-stack", "incremental-feature"]
+          "enum": [
+            "greenfield-stack",
+            "incremental-feature"
+          ]
         },
         "stack": {
           "type": "string",
@@ -76,7 +136,9 @@
         },
         "capabilities": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -85,29 +147,63 @@
       "properties": {
         "target": {
           "type": "string",
-          "enum": ["github-pages", "render", "railway", "mobile-release", "none"]
+          "enum": [
+            "github-pages",
+            "render",
+            "railway",
+            "mobile-release",
+            "none"
+          ]
         },
-        "custom_domain": { "type": "string" },
+        "custom_domain": {
+          "type": "string"
+        },
         "render": {
           "type": "object",
           "properties": {
-            "region": { "type": "string" },
-            "health_path": { "type": "string" },
-            "service_name": { "type": "string" }
+            "region": {
+              "type": "string"
+            },
+            "health_path": {
+              "type": "string"
+            },
+            "service_name": {
+              "type": "string"
+            }
           }
         },
         "railway": {
           "type": "object",
           "properties": {
-            "health_path": { "type": "string" },
-            "service_name": { "type": "string" }
+            "health_path": {
+              "type": "string"
+            },
+            "service_name": {
+              "type": "string"
+            }
           }
         }
       }
     },
     "gates": {
       "type": "object",
-      "additionalProperties": { "type": "boolean" }
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "approval": {
+      "type": "object",
+      "description": "Which changes wait for a mogra:approved label before merging (src/approval-gate.mjs).",
+      "properties": {
+        "sensitive_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Globs that need approval; replaces the default rules. [] means none."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

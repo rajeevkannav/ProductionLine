@@ -42,5 +42,14 @@ Keep the lockfile your Dockerfile and `bin/` scripts use (for example `yarn.lock
 **Warning: `Production mail uses delivery_method :test`**
 No email leaves the app (confirmations, password resets, invitations). Fine for a first deploy; add an HTTP email API (for example Resend) before real users sign up.
 
+**A verified PR is labelled `mogra:needs-approval` and didn't merge**
+It changes security-sensitive code (the PR comment lists the files). Review the diff and add the `mogra:approved` label; verification runs again and the PR merges. An approval from before the latest commit, or from someone without write access, doesn't count. To change what counts as sensitive, see [[Writing Issues|Writing-Issues]].
+
+**Deploy comment: `still runs <sha> after 3 minutes`**
+The app answered with an older `X-App-Revision`: the new release didn't go live (a failed build or boot on the host, or the host is still switching over). Check the host's deploy logs; the chain waits until a deploy is confirmed.
+
+**Notice: `Add an X-App-Revision header`**
+The app can't say which commit it runs, so the line trusts the health check alone. New Rails apps send it from `config/initializers/app_revision.rb`; for an existing app, set `config.action_dispatch.default_headers["X-App-Revision"]` from `RAILWAY_GIT_COMMIT_SHA` (or `RENDER_GIT_COMMIT`).
+
 **Pages shows a stack as "No issue yet"**
 The portal links a stack to an issue only when that issue is labelled `stack:<id>` (intake adds it) or names the stack. Open the issue through the issue form.

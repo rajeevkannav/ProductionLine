@@ -15,7 +15,7 @@ description: Keeps Rails 8 apps deployable on Railway's free plan with Neon free
    - Do not run anything that polls continuously: no `SOLID_QUEUE_IN_PUMA`, no always-on workers, no frequent recurring jobs. Polling keeps the Railway service and Neon compute awake and burns the free credit.
    - Background work uses `perform_later` only where the feature tolerates delay; prefer inline work for the free tier.
 4. **Health & TLS:**
-   - `GET /up` returns HTTP `200` quickly. Keep `config.assume_ssl = true` and `config.force_ssl = true` (Railway terminates TLS at its proxy).
+   - `GET /up` returns HTTP `200` quickly and sends `X-App-Revision: <commit SHA>` (from `RAILWAY_GIT_COMMIT_SHA`, e.g. `config.action_dispatch.default_headers` in an initializer), so mogra can confirm the new release is the one answering. Keep `config.assume_ssl = true` and `config.force_ssl = true` (Railway terminates TLS at its proxy).
    - Outbound SMTP is unreliable on free hosts: use HTTP email APIs (`RESEND_API_KEY`) when present, or a test-mode delivery fallback.
 5. **Data Hygiene:**
    - Neon free storage is small (0.5 GB): rate-limit writes and prune demo data.

@@ -13,7 +13,20 @@ Use the issue form. The sections that matter most:
 
 - **Outcome**: start with a short *Context* paragraph naming the models, concerns, routes and conventions already on `main` that the change must use. The agent reads the code too, but naming them keeps it from inventing parallel ones.
 - **Files** (optional): a list of paths or globs the change may touch. Anything else is reverted. Use it for documentation-only or narrowly scoped work.
-- **Acceptance Criteria**: behaviour the tests can check (responses, redirects, records, emails, visible text), plus the security rules that apply (who gets a 404, what needs sudo, what must never be shown).
+- **Acceptance Criteria**: behaviour the tests can check (responses, redirects, records, emails, visible text), plus the security rules that apply; pick them from the [[Security Baseline|Security-Baseline]].
+
+## Changes that wait for you
+
+Verified PRs merge on their own, except changes to security-sensitive code: sign-in and sessions, permissions and roles, staff and impersonation, payments, billing and webhooks, tokens, secrets and encryption, CSP, and deploy config (`Dockerfile`, `railway.toml`, `config/environments/production.rb`). The line labels such a PR `mogra:needs-approval` and comments with the files. Review the diff, then add the `mogra:approved` label (you need write access): verification runs again and the PR merges. A new commit needs a new approval.
+
+Tune it in `.mogra.yaml`:
+
+```yaml
+gates:
+  approval_for_sensitive_changes: false   # merge everything once verified
+approval:
+  sensitive_paths: ["app/payments/**", "config/initializers/**"]   # replaces the default rules
+```
 
 ## What the line will not do
 

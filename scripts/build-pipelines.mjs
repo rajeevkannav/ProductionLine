@@ -106,6 +106,9 @@ function placeholders(def) {
   const gate = [
     "needs.intake.outputs.hitl_enabled == 'false'",
     "needs.discover-spec-build.outputs.pr_number != ''",
+    // Security-sensitive changes wait for a mogra:approved label (jobs/approval.yml).
+    "needs.approval.result == 'success'",
+    "needs.approval.outputs.hold != 'true'",
   ];
   if (verifyJobs.length === 1) {
     gate.push(`needs.${verifyJobs[0]}.result == 'success'`);
@@ -131,7 +134,7 @@ function placeholders(def) {
     delivery: def.id,
     verify_profiles: def.verify.join(','),
     deploy_targets: def.deploy.join(','),
-    deploy_needs: `[${['intake', 'discover-spec-build', ...verifyJobs].join(', ')}]`,
+    deploy_needs: `[${['intake', 'discover-spec-build', ...verifyJobs, 'approval'].join(', ')}]`,
     deploy_if: ifLines.join('\n'),
     deploy_environment: environment,
     deploy_url: expr(
@@ -154,6 +157,7 @@ export function renderPipeline(def, fragmentsDir = join(ROOT, 'pipelines')) {
     'jobs/intake.yml',
     'jobs/discover-spec-build.yml',
     ...def.verify.map((p) => `jobs/verify-${p}.yml`),
+    'jobs/approval.yml',
     'jobs/deploy.yml',
   ].map((f) => applyConditionals(readFileSync(join(fragmentsDir, f), 'utf8').replace(/\n+$/, ''), tags));
   const values = placeholders(def);

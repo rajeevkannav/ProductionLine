@@ -4,6 +4,21 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Use this release
+
+Same callers with `v0.4.0-<delivery>` tags; no secrets changed. **Behaviour change:** verified PRs that touch security-sensitive code now wait for a `mogra:approved` label instead of merging on their own (turn off with `gates.approval_for_sensitive_changes: false`). Rails apps should send `X-App-Revision` on `/up` so deploys can be confirmed by commit.
+
+### Added
+- **Approval gate for security-sensitive changes** (#18): a new `approval` job between verify and deploy. When a PR changes sign-in, sessions, permissions, roles, staff or impersonation code, payments, billing or webhooks, tokens, secrets, encryption, CSP or deploy config, it is labelled `mogra:needs-approval`, gets one comment per commit listing the files, and merges only after someone with write access adds `mogra:approved` after the latest commit (that label re-runs verification and the merge). Rules are keyword- and path-based (`src/approval-gate.mjs`), tests and docs never count, and a product can replace them with `approval.sensitive_paths` or turn the gate off. The local runner warns when a build touches such files and drops a stale `mogra:approved` when it pushes new commits.
+- **Confirm the deployed commit** (#23): after a Railway deploy, `src/live-revision.mjs` reads `X-App-Revision` on the health path and compares it with the merge commit (retrying ~3 minutes while the host switches over). A mismatch no longer counts as deployed, so the chain waits. Without the header the line falls back to the health check and adds a notice. New Rails apps send the header from `config/initializers/app_revision.rb`; the Railway and Render skills say how.
+- **Security Baseline** wiki page (#24): the access, sensitive-action, secrets, browser, data and dependency rules to copy into issues' acceptance criteria, marking which ones the line enforces itself. The Rails issue form starts with the core ones.
+
+### Changed
+- A `mogra:approved` label on a locally built PR starts the pipeline, like `mogra:built`. **Pages SPA products must update their caller's `if:`** (as in `templates/spoke/.github/workflows/mogra.yml`) when moving to v0.4.0, or a held PR can't be approved; Rails callers already pass every PR event.
+- The Railway deploy step was restructured around the live revision check; the v0.3.0 fallback (a healthy app counts as deployed when Railway's status never settles) still applies when the app has no `X-App-Revision` header.
+
 ## [0.3.0] - 2026-11-29
 
 Lessons from building JumpStart Pro Plus M7–M9 (impersonation, ops, i18n, accessibility, docs) end to end.

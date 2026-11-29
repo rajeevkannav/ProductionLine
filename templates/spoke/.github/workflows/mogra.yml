@@ -5,23 +5,24 @@ on:
     types: [opened, labeled]
   repository_dispatch:
     types: [mogra.trigger]
-  # Locally built PRs (runtime.build: local) start verification when labelled mogra:built.
+  # Locally built PRs (runtime.build: local) start verification when labelled mogra:built, and merge
+  # after review when labelled mogra:approved (security-sensitive changes wait for that label).
   pull_request:
     types: [labeled]
 
 jobs:
   mogra:
     if: >-
-      (github.event_name == 'pull_request' && github.event.label.name == 'mogra:built') ||
+      (github.event_name == 'pull_request' && (github.event.label.name == 'mogra:built' || github.event.label.name == 'mogra:approved')) ||
       github.event_name == 'repository_dispatch' ||
       (github.event_name == 'issues' && (github.event.action == 'opened' ||
         (github.event.action == 'labeled' && (github.event.label.name == 'mogra:approved' || github.event.label.name == 'mogra:run'))))
     # The Pages SPA pipeline: intake -> build -> verify-node-spa -> deploy, nothing else.
     # Pinned to a release; move the tag here and in control_plane_ref together.
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.3.0-pages-spa
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.4.0-pages-spa
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "v0.3.0-pages-spa"
+      control_plane_ref: "v0.4.0-pages-spa"
     secrets:
       MOGRA_BOT_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

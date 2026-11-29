@@ -51,6 +51,8 @@ flowchart TB
         end
         GUARD["Guardrails & repair rounds<br/>checkpoint → revert off-limits → tests → fix"]
         VERIFY["Independent verify job<br/>node-spa · rails-pg · android-apk · ios-xcode"]
+        APPROVE{"Sensitive code?"}
+        WAIT["Waits for your review<br/>mogra:needs-approval"]
         DEPLOY["Merge & deploy<br/>Pages · Railway + Neon · Render · APK/IPA"]
         CHAIN["Sub-issue chain<br/>next issue · close finished milestones"]
     end
@@ -59,8 +61,10 @@ flowchart TB
     CTX --> CLOUD & LOCAL
     CLOUD & LOCAL --> GUARD
     GUARD -->|"pull request"| VERIFY
-    VERIFY -->|"all gates green"| DEPLOY
-    DEPLOY -->|"health check passes"| CHAIN
+    VERIFY -->|"all gates green"| APPROVE
+    APPROVE -->|"no, or mogra:approved"| DEPLOY
+    APPROVE -->|"yes, until mogra:approved"| WAIT
+    DEPLOY -->|"new commit is live"| CHAIN
     CHAIN -->|"next issue"| ISSUE
 ```
 
@@ -74,7 +78,8 @@ flowchart TB
 | **Builders** | Greenfield (one app per stack) and incremental (grow one app issue by issue), each with checkpoints, guardrails and repair rounds. | [`src/free-tier-builder.mjs`](src/free-tier-builder.mjs), [`src/incremental-builder.mjs`](src/incremental-builder.mjs), [`src/claude-provider.mjs`](src/claude-provider.mjs) |
 | **Local runner** | Builds an issue on your machine with your Claude subscription, then hands the PR to GitHub. | [`src/local-runner.mjs`](src/local-runner.mjs) |
 | **Verify jobs** | One per kind of product: Node SPA, Rails + PostgreSQL, Android, iOS. | [`pipelines/jobs/`](pipelines/jobs/) |
-| **Deploy & chain** | GitHub Pages, Railway + Neon, Render or mobile artifacts, a live health check, then the next sub-issue of the milestone. | [`pipelines/jobs/deploy.yml`](pipelines/jobs/deploy.yml), [`src/sub-issue-chain.mjs`](src/sub-issue-chain.mjs) |
+| **Approval gate** | Holds verified PRs that change security-sensitive code until someone with write access approves them. | [`src/approval-gate.mjs`](src/approval-gate.mjs), [`pipelines/jobs/approval.yml`](pipelines/jobs/approval.yml) |
+| **Deploy & chain** | GitHub Pages, Railway + Neon, Render or mobile artifacts, a check that the new commit is live, then the next sub-issue of the milestone. | [`pipelines/jobs/deploy.yml`](pipelines/jobs/deploy.yml), [`src/live-revision.mjs`](src/live-revision.mjs), [`src/sub-issue-chain.mjs`](src/sub-issue-chain.mjs) |
 | **Evidence** | A ledger of the exact commands, exit codes and metrics behind every claim on the PR, plus per-build cost and turn telemetry. | [`src/evidence.mjs`](src/evidence.mjs) |
 | **Deliveries** | Each kind of product gets a pipeline with only its jobs, generated from shared fragments and released as a tag. | [`pipelines/`](pipelines/), [`scripts/build-pipelines.mjs`](scripts/build-pipelines.mjs) |
 
@@ -136,7 +141,7 @@ Tools are allow-listed: the agent can run the app's test and build commands, but
 | UI review: screenshots signed out and in, 320px reflow on every route | | ✓ | |
 | SBOM (CycloneDX) | ✓ | ✓ | |
 
-Only when every gate is green does the PR merge. The deploy is then health-checked before the chain moves on.
+Only when every gate is green does the PR merge, and changes to security-sensitive code (sign-in, permissions, impersonation, payments, webhooks, secrets, deploy config) also wait for your `mogra:approved` label. After the deploy, the line asks the app which commit it runs (`X-App-Revision` on the health path) before the chain moves on.
 
 ---
 
@@ -149,12 +154,13 @@ A coding agent with write access is a powerful tool and an attractive target. Th
 | Anyone can open an issue on a public repo, and its text becomes a prompt | Only `OWNER`, `MEMBER` or `COLLABORATOR` issues start the line; the local runner builds only the repository owner's issues. |
 | The agent weakens the checks that judge it | Verification runs in a separate job from a clean checkout; changes to `.github/` or `.mogra.yaml` fail the PR outright. |
 | The agent touches code outside its task | Checkpoint-and-revert guardrails, the issue's *Files* allow-list, locked generator output, append-only Gemfile. |
+| A verified but risky change ships unreviewed | Changes to sign-in, permissions, impersonation, payments, webhooks, secrets or deploy config wait for a `mogra:approved` label from someone with write access, given after the latest commit. |
 | Secrets leak into code, logs or chat | Gitleaks on every PR; tests use generated credentials; setup prompts never ask for a token in chat; generated keys are written to files you control and deleted after you save them. |
 | Workflow injection and over-broad tokens | `permissions: {}` by default and per-job grants; issue fields reach shell steps only through `env`; a fine-grained bot token scoped to the product's repositories. |
-| A factory change breaks every product at once | Products pin a release tag (`mogra.yml@v0.3.0-rails`) instead of following `main`; upgrading is one deliberate change. |
+| A factory change breaks every product at once | Products pin a release tag (`mogra.yml@v0.4.0-rails`) instead of following `main`; upgrading is one deliberate change. |
 | Supply chain | CodeQL and Dependabot on this repository; dependency audits and SBOMs on every product PR; AI keys stay off GitHub with local builds. |
 
-Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+The rules every product issue should carry are in the [Security Baseline](https://github.com/rajeevkannav/ProductionLine/wiki/Security-Baseline). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -170,9 +176,9 @@ Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
 | Delivery | Tag | Pipeline |
 | :--- | :--- | :--- |
-| **Pages SPA**: one app per framework, published together on GitHub Pages | `mogra.yml@v0.3.0-pages-spa` | intake → build → `verify-node-spa` → deploy |
-| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.3.0-rails` | intake → build → `verify-rails-pg` → deploy |
-| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.3.0-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` |
+| **Pages SPA**: one app per framework, published together on GitHub Pages | `mogra.yml@v0.4.0-pages-spa` | intake → build → `verify-node-spa` → deploy |
+| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.4.0-rails` | intake → build → `verify-rails-pg` → deploy |
+| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.4.0-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` |
 
 **Build on your machine with your Claude subscription.** GitHub still verifies, merges, deploys and chains:
 
