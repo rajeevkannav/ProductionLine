@@ -553,6 +553,17 @@ test('verify job reviews the UI: screenshots signed out and in, 320px reflow, PR
   assert.match(smoke, /references no \/assets\/\*\.css stylesheet/);
 });
 
+test('UI review measures 320px reflow on HTML pages only (not sitemap.xml, robots.txt or JSON)', async () => {
+  const { isHtmlResponse } = await import('../scripts/ui-review.mjs');
+  assert.equal(isHtmlResponse('text/html; charset=utf-8'), true);
+  assert.equal(isHtmlResponse('application/xhtml+xml'), true);
+  assert.equal(isHtmlResponse('application/xml; charset=utf-8'), false);
+  assert.equal(isHtmlResponse('text/xml'), false);
+  assert.equal(isHtmlResponse('text/plain'), false);
+  assert.equal(isHtmlResponse('application/json'), false);
+  assert.equal(isHtmlResponse(undefined), false);
+});
+
 test('local build mode: config, chain, workflow and Claude guards', async () => {
   const spoke = mkdtempSync(join(tmpdir(), 'mogra-local-'));
   try {

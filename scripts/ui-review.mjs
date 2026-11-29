@@ -2,7 +2,9 @@
 /**
  * UI review for a running Rails app: screenshots every page at desktop and 320px widths,
  * signed out and (when a review account is given) signed in, and fails on horizontal
- * overflow at 320px (WCAG 2.2 reflow).
+ * overflow at 320px (WCAG 2.2 reflow). Only HTML pages are measured: a browser shows XML, JSON
+ * or text (sitemap.xml, robots.txt, API responses) as a raw document whose width says nothing
+ * about the app's layout.
  *
  * Usage: node ui-review.mjs --upstream http://127.0.0.1:3999 --tls-cert cert.pem --tls-key key.pem \
  *          --paths paths.txt --out ui-review [--email review@example.com --password ...]
@@ -14,6 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, cur, i, arr) => (cur.startsWith('--') ? [...acc, [cur.slice(2), arr[i + 1]]] : acc), []),
@@ -46,7 +49,12 @@ function startTlsProxy() {
   return new Promise((resolve) => server.listen(PROXY_PORT, '127.0.0.1', () => resolve(server)));
 }
 const out = args.out ?? 'ui-review';
-const paths = readFileSync(args.paths, 'utf8').split('\n').map((p) => p.trim()).filter(Boolean);
+let paths = [];
+
+/** True when a response is an HTML page, the only kind the 320px reflow check measures. */
+export function isHtmlResponse(contentType) {
+  return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(contentType ?? '');
+}
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'mobile-320', width: 320, height: 640 },
@@ -72,10 +80,13 @@ async function review(browser, label, signIn) {
     for (const path of paths) {
       const response = await page.goto(`${base}${path}`, { waitUntil: 'networkidle' }).catch(() => null);
       const status = response?.status() ?? 0;
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth).catch(() => 0);
+      const html = isHtmlResponse(response?.headers()['content-type']);
+      const overflow = html
+        ? await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth).catch(() => 0)
+        : 0;
       const file = join(out, `${label}--${slug(path)}--${viewport.name}.png`);
       await page.screenshot({ path: file, fullPage: true }).catch(() => {});
-      results.push({ label, path, viewport: viewport.name, status, overflow, url: page.url(), file });
+      results.push({ label, path, viewport: viewport.name, status, html, overflow, url: page.url(), file });
     }
     await context.close();
   }
@@ -83,6 +94,7 @@ async function review(browser, label, signIn) {
 }
 
 async function main() {
+  paths = readFileSync(args.paths, 'utf8').split('\n').map((p) => p.trim()).filter(Boolean);
   const { chromium } = await import('playwright');
   mkdirSync(out, { recursive: true });
   const proxy = await startTlsProxy();
@@ -128,7 +140,7 @@ async function main() {
         .map((label) => {
           const desk = all.find((r) => r.label === label && r.path === path && r.viewport === 'desktop');
           const mob = all.find((r) => r.label === label && r.path === path && r.viewport === 'mobile-320');
-          return `| \`${path}\` | ${label === 'signed-in' ? 'yes' : 'no'} | ${desk?.status ?? '-'} | ${mob ? (mob.overflow > 1 ? `**${mob.overflow}px**` : 'none') : '-'} |`;
+          return `| \`${path}\` | ${label === 'signed-in' ? 'yes' : 'no'} | ${desk?.status ?? '-'} | ${!mob ? '-' : !mob.html ? 'not HTML' : mob.overflow > 1 ? `**${mob.overflow}px**` : 'none'} |`;
         }),
     ),
     '',
@@ -139,7 +151,9 @@ async function main() {
   if (problems.length) process.exit(1);
 }
 
-main().catch((err) => {
-  console.error(`[mogra] UI review failed: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(`[mogra] UI review failed: ${err.message}`);
+    process.exit(1);
+  });
+}

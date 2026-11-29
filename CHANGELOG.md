@@ -4,6 +4,11 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-11-29
+
+### Fixed
+- The Rails UI review failed PRs for "horizontal overflow at 320px" on non-HTML routes such as `/sitemap.xml`: the browser shows XML as a raw document tree, whose width says nothing about the app's layout. The reflow check now measures HTML responses only (`text/html`, `application/xhtml+xml`); other routes are still visited, screenshotted and checked for 5xx, and show "not HTML" in the PR summary. Found by JumpStart's sitemap (#121).
+
 ## [0.2.4] - 2026-11-29
 
 ### Fixed
