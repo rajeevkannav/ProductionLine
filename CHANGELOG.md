@@ -4,6 +4,12 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-11-29
+
+### Fixed
+- `verify-android-apk`'s "Read the project's Gradle version" step failed when the project has no `gradle-wrapper.properties`: under `bash -e`, `VERSION=$( [ -f … ] && … )` exits 1 instead of falling back to the default Gradle (8.11.1). A test now runs the step under `bash -e` with and without the file. Found by JumpStart's first Android build.
+
+
 ## [0.2.3] - 2026-11-29
 
 ### Fixed
