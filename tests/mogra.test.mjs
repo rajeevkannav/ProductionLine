@@ -653,7 +653,7 @@ test('local build mode: TodoMVC+ Node stacks stay inside stacks/<stack>/ and run
   for (const stack of ['react19-ts-vite', 'vue3-ts-vite', 'svelte5-ts-vite', 'angular-ts', 'solid-ts-vite']) {
     assert.equal(localBuildKind(stack, 'greenfield-stack'), 'node');
   }
-  assert.equal(localBuildKind('android-hotwire-native', 'incremental-feature'), null);
+  assert.equal(localBuildKind('ios-hotwire-native', 'incremental-feature'), null);
 
   const { stackScope, nodeCheckCommands } = await import('../src/incremental-builder.mjs');
   assert.equal(stackScope('vue3-ts-vite'), 'stacks/vue3-ts-vite/');
@@ -898,4 +898,50 @@ test('only issues from people with write access start the line', () => {
     assert.match(intakeIf, /contains\(fromJSON\('\["OWNER","MEMBER","COLLABORATOR"\]'\), github\.event\.issue\.author_association\)/);
     assert.match(intakeIf, /github\.event\.pull_request\.user\.login == github\.repository_owner/);
   }
+});
+
+test('local builds take the Android client: clients/android scope, Android rules, GitHub runs Gradle without an SDK', async () => {
+  const { localBuildKind } = await import('../src/local-runner.mjs');
+  const { stackScope, androidGradleCommand, canRunAndroidGradle, ANDROID_APP_MARKERS } = await import('../src/incremental-builder.mjs');
+  const { claudeInstructions, isAllowedChange } = await import('../src/claude-provider.mjs');
+  assert.equal(localBuildKind('android-hotwire-native', 'incremental-feature'), 'android');
+  assert.equal(localBuildKind('ios-hotwire-native', 'incremental-feature'), null);
+  assert.equal(stackScope('android-hotwire-native'), 'clients/android/');
+  assert.equal(stackScope('react19-ts-vite'), 'stacks/react19-ts-vite/');
+  assert.equal(stackScope('rails8-pg-hotwire'), '');
+  assert.ok(ANDROID_APP_MARKERS.includes('app/src/main/AndroidManifest.xml'));
+  assert.equal(canRunAndroidGradle({}), false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'mogra-android-'));
+  try {
+    assert.match(androidGradleCommand(dir), /^gradle --no-daemon test lint assembleDebug$/);
+    writeFileSync(join(dir, 'gradlew'), '#!/bin/sh\n');
+    assert.match(androidGradleCommand(dir), /^gradle /, 'a gradlew without its jar cannot run');
+    mkdirSync(join(dir, 'gradle', 'wrapper'), { recursive: true });
+    writeFileSync(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.jar'), '');
+    assert.match(androidGradleCommand(dir), /\.\/gradlew --no-daemon test lint assembleDebug/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const offline = claudeInstructions({ stack: 'android-hotwire-native', scope: 'clients/android/' });
+  assert.match(offline, /Hotwire Native/);
+  assert.match(offline, /no Android SDK/);
+  assert.match(offline, /gradle-wrapper\.properties only/);
+  assert.doesNotMatch(offline, /TodoMVC|package\.json/);
+  assert.match(claudeInstructions({ stack: 'android-hotwire-native', scope: 'clients/android/', gradleLocally: true }), /mogra runs that Gradle command here/);
+
+  const rules = { scope: 'clients/android/' };
+  assert.equal(isAllowedChange('clients/android/app/build.gradle.kts', rules), true);
+  assert.equal(isAllowedChange('app/models/user.rb', rules), false);
+  assert.equal(isAllowedChange('.github/workflows/mogra.yml', rules), false);
+});
+
+test('the Android verify job runs without a committed wrapper jar and names the APK after the product', () => {
+  const native = renderPipeline(DELIVERIES.find((d) => d.id === 'rails-native'));
+  assert.match(native, /gradle\/actions\/setup-gradle@v4/);
+  assert.match(native, /hashFiles\('spoke\/clients\/android\/gradle\/wrapper\/gradle-wrapper\.jar'\) == ''/);
+  assert.match(native, /gradle --no-daemon test lint assembleDebug/);
+  assert.match(native, /name: \$\{\{ github\.event\.repository\.name \}\}-android-debug-apk/);
+  assert.doesNotMatch(native, /jumpstart-android-debug-apk/);
 });

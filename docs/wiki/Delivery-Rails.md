@@ -1,6 +1,6 @@
 # Delivery: Rails
 
-**Tag:** `mogra.yml@v0.2.1-rails` · **Pipeline:** intake → build → `verify-rails-pg` → deploy · **Reference:** [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus)
+**Tag:** `mogra.yml@v0.2.2-rails` · **Pipeline:** intake → build → `verify-rails-pg` → deploy · **Reference:** [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus)
 
 For one Rails 8 app (`rails8-pg-hotwire`: PostgreSQL, Hotwire, Tailwind CSS v4, Solid Queue/Cache/Cable on Postgres, no Redis) grown one issue at a time (`outcome.mode: incremental-feature`). The app lives at the repository root.
 
@@ -36,6 +36,7 @@ Protected paths, Gitleaks, a Postgres 16 service, Minitest, RuboCop, Brakeman, b
 
 The `rails` pipeline has no mobile jobs. When the product starts its Android/iOS clients:
 
-1. In `.github/workflows/mogra.yml`, change both tags to `v0.2.1-rails-native`.
+1. In `.github/workflows/mogra.yml`, change both tags to `v0.2.2-rails-native`.
 2. Pass the four `ANDROID_*` secrets (only needed for signed release APKs; debug APKs need none).
-3. Open issues labelled `android` / `ios` (or titled `feat(android): …`). They build under `clients/android` (`verify-android-apk`, Ubuntu, debug `.apk` artifact) and `clients/ios` (`verify-ios-xcode`, macOS, Simulator build). A signed `.ipa` needs an Apple Developer account.
+3. Android issues build locally like Rails ones (`local-runner next`): Claude works only in `clients/android/`. With a JDK and the Android SDK installed, the runner also runs Gradle locally; otherwise GitHub runs it. Each verified Android PR publishes `<repo>-android-debug-apk` on its Actions run.
+4. Open issues labelled `android` / `ios` (or titled `feat(android): …`). They build under `clients/android` (`verify-android-apk`, Ubuntu, debug `.apk` artifact) and `clients/ios` (`verify-ios-xcode`, macOS, Simulator build). A signed `.ipa` needs an Apple Developer account.

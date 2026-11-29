@@ -15,7 +15,33 @@ import { SUPPORTED_STACKS } from './conventions.mjs';
 
 /** Folder a stack's code lives in, relative to the repository root ('' for repo-root stacks). */
 export function stackScope(stack) {
-  return SUPPORTED_STACKS[stack]?.layout === 'stacks-subpath' ? `stacks/${stack}/` : '';
+  const profile = SUPPORTED_STACKS[stack];
+  if (profile?.layout === 'stacks-subpath') return `stacks/${stack}/`;
+  if (profile?.layout === 'subpath' && profile.subpath) return `${profile.subpath.replace(/\/+$/, '')}/`;
+  return '';
+}
+
+/** Files every Android client needs; Gradle itself may only run on GitHub. */
+export const ANDROID_APP_MARKERS = Object.freeze(['settings.gradle.kts', 'app/build.gradle.kts', 'app/src/main/AndroidManifest.xml']);
+
+/** True when this machine can run Gradle for Android (a JDK and an Android SDK). */
+export function canRunAndroidGradle(env = process.env) {
+  if (!(env.ANDROID_HOME || env.ANDROID_SDK_ROOT)) return false;
+  try {
+    execSync('java -version', { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The verify-android-apk job's Gradle command: the project's wrapper when it is committed (with its jar),
+ * otherwise a `gradle` on PATH (GitHub provides one when the wrapper is missing).
+ */
+export function androidGradleCommand(dir) {
+  const wrapper = existsSync(join(dir, 'gradlew')) && existsSync(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.jar'));
+  return `${wrapper ? 'chmod +x gradlew && ./gradlew' : 'gradle'} --no-daemon test lint assembleDebug`;
 }
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'tmp', 'log', 'storage', 'vendor', '.gradle', 'build', 'DerivedData', 'dist']);
@@ -262,11 +288,15 @@ function runStackChecks(workdir, stack) {
       runCommand(GITLEAKS_SCAN, workdir, 120_000);
       runCommand('if bundle exec bundle-audit --help >/dev/null 2>&1; then bundle exec bundle-audit check --update; fi', workdir, 120_000);
     } else if (stack === 'android-hotwire-native') {
-      if (existsSync(join(workdir, 'gradlew'))) {
-        runCommand('chmod +x gradlew && ./gradlew test lint assembleDebug', workdir, 300_000);
-      } else if (!existsSync(join(workdir, 'build.gradle.kts')) && !existsSync(join(workdir, 'build.gradle'))) {
-        return { ok: false, output: 'Missing Android Gradle build file (build.gradle.kts / gradlew).' };
+      const dir = join(workdir, stackScope(stack));
+      const missing = ANDROID_APP_MARKERS.filter((f) => !existsSync(join(dir, f)));
+      if (missing.length) return { ok: false, output: `Not an Android app: missing ${missing.map((f) => stackScope(stack) + f).join(', ')}.` };
+      if (canRunAndroidGradle()) {
+        runCommand(androidGradleCommand(dir), dir, 900_000);
+      } else {
+        console.log('[mogra] No JDK + Android SDK here: Gradle (unit tests, lint, assembleDebug) runs in the verify-android-apk job on GitHub.');
       }
+      runCommand(GITLEAKS_SCAN, workdir, 120_000);
     } else if (stack === 'ios-hotwire-native') {
       if (process.platform === 'darwin' && existsSync(join(workdir, 'Package.swift'))) {
         runCommand('swift test', workdir, 240_000);
@@ -552,7 +582,8 @@ async function mainClaude({ workdir, stack, model, promptText }) {
   const allowedFiles = parseAllowedFiles(promptText);
   const scope = stackScope(stack) || null;
   const rules = { locked, allowedFiles, matchesAllowed: allowedMatcher(allowedFiles), scope };
-  const instructions = `${claudeInstructions({ stack, generators, locked, allowedFiles, scope })}${scope ? `\n\n${crossStackUiPromptSection()}` : ''}`;
+  const crossStackUi = scope && SUPPORTED_STACKS[stack]?.runtime === 'node';
+  const instructions = `${claudeInstructions({ stack, generators, locked, allowedFiles, scope, gradleLocally: canRunAndroidGradle() })}${crossStackUi ? `\n\n${crossStackUiPromptSection()}` : ''}`;
   // Claude works inside the stack's folder; mogra's checkpoints and guards cover the whole repo.
   const cwd = scope ? join(workdir, scope) : workdir;
   const metricsDir = cwd;

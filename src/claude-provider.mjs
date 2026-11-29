@@ -157,7 +157,8 @@ export function runClaude({ workdir, cwd = workdir, prompt, model = 'sonnet', ph
 }
 
 /** Instructions appended to the issue prompt for Claude Code (it edits files instead of returning JSON). */
-export function claudeInstructions({ stack, generators = [], locked = new Set(), allowedFiles = null, scope = null }) {
+export function claudeInstructions({ stack, generators = [], locked = new Set(), allowedFiles = null, scope = null, gradleLocally = false }) {
+  if (scope && stack === 'android-hotwire-native') return androidInstructions({ allowedFiles, scope, gradleLocally });
   if (scope) return nodeStackInstructions({ stack, allowedFiles, scope });
   return [
     '',
@@ -173,6 +174,24 @@ export function claudeInstructions({ stack, generators = [], locked = new Set(),
     '- Test behaviour (responses, redirects, records, emails, visible text), never CSS class names or element counts.',
     '- Never hard-code password-like strings in tests (the Gitleaks secret scan fails the PR): use one helper such as `def test_password = "x" * 16` or `SecureRandom.alphanumeric(16)`.',
     '- After you finish, mogra independently runs: a fresh database built from migrations, `bin/rails test`, RuboCop, Brakeman, bundler-audit, a route check (every route has a controller), a Gitleaks secret scan, and a production smoke check (production config boots, CSS/JS served, no 5xx, no SMTP to localhost). Make sure these will pass.',
+  ].join('\n');
+}
+
+/** Instructions for the Hotwire Native Android client that lives in `scope` (clients/android/). */
+function androidInstructions({ allowedFiles, scope, gradleLocally }) {
+  return [
+    '',
+    '## How to work (mogra, Claude Code)',
+    `- Stack: android-hotwire-native. You are in its folder (${scope}): a Kotlin Android app built with Hotwire Native (dev.hotwire:core and dev.hotwire:navigation-fragments from Maven Central) that wraps the web app. If the folder is empty, create the project.`,
+    `- Only files under ${scope} may change; anything outside it is reverted. Do not commit, push or switch branches; mogra does that.`,
+    ...(allowedFiles ? [`- Only change these paths (anything else is reverted): ${allowedFiles.join(', ')}.`] : []),
+    '- Gradle Kotlin DSL only: settings.gradle.kts, build.gradle.kts, app/build.gradle.kts, gradle/libs.versions.toml, gradle.properties. Pin plugin and library versions that exist on Maven Central / Google Maven; use JDK 17 and a compileSdk/targetSdk the Android Gradle Plugin version supports.',
+    '- Do not add a Gradle wrapper jar (gradle/wrapper/gradle-wrapper.jar is binary). Write gradle/wrapper/gradle-wrapper.properties only; the verify job runs `gradle` when the jar is missing.',
+    '- The app must build with `gradle test lint assembleDebug`: add JVM unit tests (app/src/test/) for any logic (URL building, path rules), and keep lint clean (lint errors fail the build; do not disable checks wholesale).',
+    '- Never hard-code secrets, tokens or passwords. The web app URL comes from a BuildConfig field with a sensible default.',
+    gradleLocally
+      ? '- After you finish, mogra runs that Gradle command here, then a Gitleaks secret scan. Make sure they pass.'
+      : '- This machine has no Android SDK: you cannot run Gradle here, so write code carefully against the pinned versions. mogra checks the project files exist and runs a Gitleaks secret scan; GitHub then runs Gradle (unit tests, lint, assembleDebug) and publishes the debug APK.',
   ].join('\n');
 }
 

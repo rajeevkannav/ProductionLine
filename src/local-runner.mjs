@@ -6,7 +6,8 @@
  *   node src/local-runner.mjs build --repo owner/name --issue 17 [--model sonnet] [--keep]
  *   node src/local-runner.mjs next  --repo owner/name            # build the issue marked mogra:next
  *
- * Supports rails8-pg-hotwire incremental features and the TodoMVC+ Node stacks (stacks/<stack>/).
+ * Supports rails8-pg-hotwire incremental features, the TodoMVC+ Node stacks (stacks/<stack>/) and the
+ * Hotwire Native Android client (clients/android/; Gradle runs here only with a JDK + Android SDK, else on GitHub).
  *
  * Needs: `gh` (signed in), the `claude` CLI signed in to your subscription (or MOGRA_CLAUDE_BIN),
  * and Node; Rails builds also need Ruby + Bundler and PostgreSQL binaries (initdb/pg_ctl). Nothing on this machine listens
@@ -34,10 +35,11 @@ export function changeTitle(issueTitle, issueNumber, stack) {
   return /^[a-z]+(\([^)]+\))?!?: /.test(issueTitle) ? `${issueTitle} (#${issueNumber})` : `feat(${stack}): ${issueTitle} (#${issueNumber})`;
 }
 
-/** Which stacks a local build can take: Rails incremental features, or any Node stack. */
+/** Which stacks a local build can take: Rails incremental features, any Node stack, or the Android client. */
 export function localBuildKind(stack, deliveryMode) {
   if (stack === 'rails8-pg-hotwire' && deliveryMode === 'incremental-feature') return 'rails';
   if (SUPPORTED_STACKS[stack]?.runtime === 'node') return 'node';
+  if (SUPPORTED_STACKS[stack]?.runtime === 'java-android') return 'android';
   return null;
 }
 
@@ -178,7 +180,7 @@ async function buildLocked({ repo, issue, model, keep }) {
   const stack = routed.stack;
   const kind = localBuildKind(stack, routed.deliveryMode);
   if (!kind) {
-    throw new Error(`Local builds support rails8-pg-hotwire incremental features and Node stacks (got ${stack} / ${routed.deliveryMode}).`);
+    throw new Error(`Local builds support rails8-pg-hotwire incremental features, Node stacks and android-hotwire-native (got ${stack} / ${routed.deliveryMode}).`);
   }
   const plan = resolveAgentPlan({ config, controlPlaneDir: CONTROL_PLANE, stackOverride: stack });
   const effectiveModel = model ?? (plan.harness === 'claude-code' ? plan.model : 'sonnet');
@@ -228,6 +230,9 @@ async function buildLocked({ repo, issue, model, keep }) {
     if (kind === 'node') {
       // The builder installs, tests and builds inside stacks/<stack>/; Claude may only change that folder.
       mkdirSync(join(worktree, 'stacks', stack), { recursive: true });
+    } else if (kind === 'android') {
+      // Claude may only change clients/android/; it creates the project there on the first issue.
+      mkdirSync(join(worktree, SUPPORTED_STACKS[stack].subpath), { recursive: true });
     } else if (!existsSync(join(worktree, 'config', 'application.rb'))) {
       execFileSync('bash', [join(CONTROL_PLANE, 'scripts', 'bootstrap-rails.sh'), '.', repo.split('/')[1], routed.deployTarget], {
         cwd: worktree,
@@ -251,7 +256,9 @@ async function buildLocked({ repo, issue, model, keep }) {
     sh('git', ['-C', worktree, 'reset', '--soft', startCommit]);
     const buildOutput = kind === 'node'
       ? ['node_modules', 'dist', 'playwright-report', 'test-results', 'sbom.cdx.json'].map((p) => join('stacks', stack, p))
-      : ['vendor/bundle', '.bundle', 'node_modules', 'public/assets', 'config/master.key'];
+      : kind === 'android'
+        ? ['.gradle', 'build', 'app/build', 'local.properties', '.kotlin'].map((p) => join(SUPPORTED_STACKS[stack].subpath, p))
+        : ['vendor/bundle', '.bundle', 'node_modules', 'public/assets', 'config/master.key'];
     for (const p of buildOutput) rmSync(join(worktree, p), { recursive: true, force: true });
     sh('git', ['-C', worktree, 'add', '-A']);
     const title = changeTitle(data.title, issue, stack);
