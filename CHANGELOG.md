@@ -16,7 +16,7 @@ Same callers with `v0.4.0-<delivery>` tags; no secrets changed. **Behaviour chan
 - **Security Baseline** wiki page (#24): the access, sensitive-action, secrets, browser, data and dependency rules to copy into issues' acceptance criteria, marking which ones the line enforces itself. The Rails issue form starts with the core ones.
 
 ### Changed
-- A `mogra:approved` label on a locally built PR starts the pipeline, like `mogra:built`.
+- A `mogra:approved` label on a locally built PR starts the pipeline, like `mogra:built`. **Pages SPA products must update their caller's `if:`** (as in `templates/spoke/.github/workflows/mogra.yml`) when moving to v0.4.0, or a held PR can't be approved; Rails callers already pass every PR event.
 - The Railway deploy step was restructured around the live revision check; the v0.3.0 fallback (a healthy app counts as deployed when Railway's status never settles) still applies when the app has no `X-App-Revision` header.
 
 ## [0.3.0] - 2026-11-29

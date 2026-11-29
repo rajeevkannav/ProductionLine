@@ -1127,3 +1127,10 @@ test('v0.4: deploy waits for the approval job, and a mogra:approved label re-run
     assert.doesNotMatch(job, /RAILS_MASTER_KEY|API_KEY|ANDROID_/);
   }
 });
+
+test('v0.4: both caller templates let a mogra:approved PR label through to the pipeline', () => {
+  const pages = readFileSync(join(ROOT, 'templates/spoke/.github/workflows/mogra.yml'), 'utf8');
+  assert.match(pages, /github\.event_name == 'pull_request' && \(github\.event\.label\.name == 'mogra:built' \|\| github\.event\.label\.name == 'mogra:approved'\)/);
+  const rails = readFileSync(join(ROOT, 'templates/spoke-rails/.github/workflows/mogra.yml'), 'utf8');
+  assert.match(rails, /github\.event_name != 'issues' \|\|/);
+});
