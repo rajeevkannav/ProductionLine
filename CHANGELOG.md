@@ -4,6 +4,8 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
 ### Added
 - **One-prompt setup per delivery:** [`setup/pages-spa.md`](setup/pages-spa.md) and [`setup/rails.md`](setup/rails.md). Paste one into Claude Code in a product repository: it asks a few questions, writes the workflow caller and `.mogra.yaml` from the release tag, applies settings and labels after confirmation, and guides token setup without tokens entering the chat.
 - **`rails-native` delivery** (`mogra.yml@v0.2.1-rails-native`): Rails plus `verify-android-apk` and `verify-ios-xcode`, for when a Rails product starts its Hotwire Native clients.
@@ -81,6 +83,7 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 - Reusable GitHub Actions workflows (`mogra-sdlc.yml`, `mogra-dispatch.yml`) with least-privilege permissions, protected-path enforcement, Gitleaks CLI secret scanning, CycloneDX SBOM generation, auto-merge, and GitHub Pages deployment.
 - Dedicated documentation (`README.md`, `agents/README.md`, `harnesses/README.md`, `skills/README.md`, `templates/spoke/README.md`) with Mermaid architecture and loop diagrams.
 
-[Unreleased]: https://github.com/rajeevkannav/ProductionLine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/rajeevkannav/ProductionLine/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/rajeevkannav/ProductionLine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/rajeevkannav/ProductionLine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/rajeevkannav/ProductionLine/releases/tag/v0.1.0
