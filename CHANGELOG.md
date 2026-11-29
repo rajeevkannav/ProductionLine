@@ -4,7 +4,24 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **One-prompt setup per delivery:** [`setup/pages-spa.md`](setup/pages-spa.md) and [`setup/rails.md`](setup/rails.md). Paste one into Claude Code in a product repository: it asks a few questions, writes the workflow caller and `.mogra.yaml` from the release tag, applies settings and labels after confirmation, and guides token setup without tokens entering the chat.
+- **`rails-native` delivery** (`mogra.yml@v0.2.1-rails-native`): Rails plus `verify-android-apk` and `verify-ios-xcode`, for when a Rails product starts its Hotwire Native clients.
+- **Wiki** with per-delivery guides, how the line works, releases and upgrades, and troubleshooting; source in [`docs/wiki/`](docs/wiki/).
+- README **About** section with the delivery table.
+
+### Changed
+- **One pipeline per kind of delivery, same file name, picked by the tag.** Every spoke calls `.github/workflows/mogra.yml`; a release tags it once per delivery: `@v0.2.1-pages-spa` runs intake → build → `verify-node-spa` → Pages deploy, and `@v0.2.1-rails` runs intake → build → `verify-rails-pg` → Railway/Render deploy. A product's Actions graph, secrets and permissions now hold only what its delivery needs: no skipped Rails, Android or iOS jobs on TodoMVC+. Intake fails with a clear error if a spoke's stack or deploy target needs a different delivery.
+- The pipelines are built from shared job fragments in `pipelines/` by `scripts/build-pipelines.mjs`; `--release vX.Y.Z` creates the per-delivery tags (on commits off every branch). `mogra-sdlc.yml` stays on `main`, generated from the same fragments with every job, for spokes not yet moved to a delivery tag; it is deprecated.
+- Spoke templates pin `mogra.yml@v0.2.1-pages-spa` and `mogra.yml@v0.2.1-rails` (with matching `control_plane_ref`) and pass only the secrets their delivery declares.
+
+### Security
+- Only issues written by someone with write access (`OWNER`, `MEMBER`, `COLLABORATOR`) start the line. Before, anyone could open an issue on a public spoke; with cloud builds its text became the builder's prompt, and the result was verified, auto-merged and deployed. The local runner already required the owner.
+
 ### Fixed
+- Pages portal linked stacks to the wrong PRs and CI times: `#3` matched `(#30)` and `#2` matched `(#29)`. Issues, PRs and runs are now linked by the exact `mogra/issue-<N>-<stack>` branch, and each card shows the stack's latest issue.
+- Pages portal printed `[object Object]` for every stack description since stack profiles became objects in v0.2.0.
+- Pages portal showed every stack the control plane supports (including Rails and Hotwire Native) with made-up issue numbers; it now shows only the stacks the product has on disk or in its issues, and "No issue yet" instead of an invented number.
 - The local secret scan no longer fails when a build deletes a tracked file (e.g. `src/style.css` → `src/styles.css`): deleted paths still listed by `git ls-files` are skipped before `rsync` copies the files to scan. This cost Vue's TodoMVC+ build a repair round.
 - Local builds take a per-issue lock (`~/.mogra/locks/<owner>__<repo>-<issue>.lock`), so a second `local-runner build|next` for the same issue fails fast instead of resetting the worktree under the first; locks left by a stopped process are taken over. `next` also claims its issue (removes `mogra:next`) before cloning, so a second `next` started meanwhile no longer picks the same issue.
 - Locally built PRs on a GitHub Pages spoke now deploy. A `pull_request` run deploys from `refs/pull/N/merge`, which the `github-pages` environment rejects, so the whole deploy job (merge included) was refused. The PR run now merges without an environment and starts a `repository_dispatch` run on `main` (with the issue in its payload) that builds and deploys Pages, comments on the issue and advances the sub-issue chain.

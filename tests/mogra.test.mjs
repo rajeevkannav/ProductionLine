@@ -11,10 +11,14 @@ import { collectStaticIssues, CROSS_STACK_UI, writeGeneratedFiles, writeRunMetri
 import { resolveAgentPlan } from '../src/harness-runner.mjs';
 import { buildIssueUpdate, resolveIssueStack } from '../src/issue-router.mjs';
 import { countMinitestRuns, mergeGemfile, missingTestChanges, parseGenerators, summarizeFailure, withoutLockfiles } from '../src/incremental-builder.mjs';
-import { generateShowcasePortal } from '../src/pages-portal.mjs';
+import { generateShowcasePortal, matchStackArtifacts, parseMograBranch, productStacks } from '../src/pages-portal.mjs';
+import { applyConditionals, DELIVERIES, LEGACY_PIPELINE, renderPipeline } from '../scripts/build-pipelines.mjs';
 import { applyTheme, injectThemeLink, THEME_SOURCE } from '../src/pages-theme.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const delivery = (id) => renderPipeline(DELIVERIES.find((d) => d.id === id));
+const PAGES_PIPELINE = delivery('pages-spa');
+const RAILS_PIPELINE = delivery('rails');
 
 test('loads convention-first defaults with HITL disabled, security gates on, and 8 supported stacks', () => {
   const cfg = loadConfig({ controlPlaneDir: ROOT });
@@ -253,7 +257,7 @@ test('pages theme links the shared stylesheet into every built stack once', () =
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  const workflow = readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8');
+  const workflow = PAGES_PIPELINE;
   assert.match(workflow, /src\/pages-theme\.mjs/);
   assert.doesNotMatch(workflow, /react19-qb-light/);
 });
@@ -411,7 +415,7 @@ test('Rails bootstrap encrypts credentials with the spoke RAILS_MASTER_KEY and n
   assert.ok(bootstrap.indexOf('> config/master.key') < bootstrap.indexOf('rails new .'));
   assert.match(bootstrap, /rm -f config\/master\.key/);
 
-  const workflow = readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8');
+  const workflow = RAILS_PIPELINE;
   assert.match(workflow, /RAILS_MASTER_KEY:\n\s+required: false/);
   assert.match(workflow, /unset MOGRA_RAILS_MASTER_KEY/);
   assert.ok(workflow.indexOf('unset MOGRA_RAILS_MASTER_KEY') < workflow.indexOf('run-agent.sh spoke'));
@@ -473,7 +477,7 @@ test('model edits to generator-created files are ignored', async () => {
 });
 
 test('sub-issue chains: queued and epic issues are skipped, and the deploy job runs the chain', () => {
-  const workflow = readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8');
+  const workflow = RAILS_PIPELINE;
   assert.match(workflow, /!contains\(github\.event\.issue\.labels\.\*\.name, 'mogra:epic'\)/);
   assert.match(workflow, /github\.event\.action == 'opened' && contains\(github\.event\.issue\.labels\.\*\.name, 'mogra:queued'\)/);
   assert.match(workflow, /node \.mogra-control-plane\/src\/sub-issue-chain\.mjs --repo "\$REPO" --issue "\$ISSUE_NUMBER"/);
@@ -514,7 +518,7 @@ test('Rails production smoke check runs in the builder and the verify job', () =
   assert.match(script, /delivery_method == :smtp/);
   assert.match(script, /status\.to_i >= 500/);
   assert.match(readFileSync(join(ROOT, 'src/incremental-builder.mjs'), 'utf8'), /rails-production-smoke\.rb/);
-  assert.match(readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8'), /RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 RAILS_LOG_LEVEL=fatal bundle exec rails runner \.\.\/control-plane\/scripts\/rails-production-smoke\.rb/);
+  assert.match(RAILS_PIPELINE, /RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 RAILS_LOG_LEVEL=fatal bundle exec rails runner \.\.\/control-plane\/scripts\/rails-production-smoke\.rb/);
 });
 
 test('issue Files section limits which paths the model may change', async () => {
@@ -537,7 +541,7 @@ test('issue Files section limits which paths the model may change', async () => 
 });
 
 test('verify job reviews the UI: screenshots signed out and in, 320px reflow, PR summary', () => {
-  const workflow = readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8');
+  const workflow = RAILS_PIPELINE;
   assert.match(workflow, /name: UI review \(screenshots signed out and in, 320px reflow\)/);
   assert.match(workflow, /scripts\/ui-review\.mjs --upstream http:\/\/127\.0\.0\.1:3999/);
   assert.match(workflow, /name: ui-review/);
@@ -561,17 +565,21 @@ test('local build mode: config, chain, workflow and Claude guards', async () => 
     rmSync(spoke, { recursive: true, force: true });
   }
 
-  const workflow = readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8');
+  for (const workflow of [PAGES_PIPELINE, RAILS_PIPELINE]) {
   assert.match(workflow, /github\.event\.label\.name == 'mogra:built'/);
   assert.match(workflow, /github\.event\.pull_request\.user\.login == github\.repository_owner/);
   assert.match(workflow, /needs\.intake\.outputs\.build_mode != 'local'/);
   assert.match(workflow, /--mode "\$BUILD_MODE"/);
+  }
+  {
+    const workflow = PAGES_PIPELINE;
   // Locally built PRs cannot deploy Pages from refs/pull/N/merge: merge, then hand the deploy to main.
   assert.match(workflow, /github\.event_name != 'pull_request' && 'github-pages' \|\| ''/);
   assert.match(workflow, /event_type: "mogra\.trigger", client_payload: \{issue_number: \$issue/);
   assert.match(workflow, /!\(github\.event_name == 'pull_request' && needs\.intake\.outputs\.deploy_target == 'github-pages'\)/);
   assert.match(workflow, /ISSUE_NUMBER: \$\{\{ needs\.intake\.outputs\.issue_number \|\| github\.event\.client_payload\.issue_number \}\}/);
   assert.equal((workflow.match(/github\.event_name != 'pull_request' && \(needs\.intake\.outputs\.deploy_target == 'github-pages'/g) ?? []).length, 5);
+  }
 
   const { isAllowedChange, appendOnlyGemfile } = await import('../src/claude-provider.mjs');
   const rules = { locked: new Set(['app/controllers/sessions_controller.rb']), allowedFiles: ['app/views/**'], matchesAllowed: (p) => p.startsWith('app/views/') };
@@ -811,5 +819,83 @@ test('completeness gate rejects placeholder TodoMVC+ stubs', () => {
     assert.match(issues, /E2E suite too shallow \(1 test/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('each delivery pipeline carries only its own jobs, steps, secrets and permissions', () => {
+  const jobsOf = (yml) => [...yml.matchAll(/^  ([a-z-]+):$/gm)].map((m) => m[1]);
+  assert.deepEqual(jobsOf(PAGES_PIPELINE), ['intake', 'discover-spec-build', 'verify-node-spa', 'deploy']);
+  assert.deepEqual(jobsOf(RAILS_PIPELINE), ['intake', 'discover-spec-build', 'verify-rails-pg', 'deploy']);
+  for (const id of ['pages-spa', 'rails']) assert.equal(DELIVERIES.find((d) => d.id === id).file, 'mogra.yml');
+
+  assert.doesNotMatch(PAGES_PIPELINE, /RAILS_MASTER_KEY|RAILWAY_APP_URL|ANDROID_|setup-ruby|railway_deploy|render_deploy|deployments: read/);
+  assert.match(PAGES_PIPELINE, /name: \$\{\{ github\.event_name != 'pull_request' && 'github-pages' \|\| '' \}\}/);
+  assert.match(PAGES_PIPELINE, /needs: \[intake, discover-spec-build, verify-node-spa\]/);
+  assert.doesNotMatch(RAILS_PIPELINE, /ANDROID_|upload-pages-artifact|pages: write|id-token: write|pages-portal\.mjs/);
+  assert.match(RAILS_PIPELINE, /needs: \[intake, discover-spec-build, verify-rails-pg\]/);
+  // A spoke pinned to the wrong delivery fails loudly at intake instead of skipping verification.
+  assert.match(PAGES_PIPELINE, /case ",node-spa," in/);
+  assert.match(RAILS_PIPELINE, /case ",railway,render," in/);
+  assert.doesNotMatch(PAGES_PIPELINE + RAILS_PIPELINE, /(?<!\$)\{\{[a-z_]+\}\}|# @(if|endif)/);
+
+  // main keeps the all-jobs pipeline for spokes not yet on a delivery tag, regenerated from the same fragments.
+  assert.equal(readFileSync(join(ROOT, '.github/workflows/mogra-sdlc.yml'), 'utf8'), renderPipeline(LEGACY_PIPELINE));
+  assert.deepEqual(jobsOf(renderPipeline(LEGACY_PIPELINE)).length, 7);
+
+  assert.equal(applyConditionals('a\n  # @if x,y\nb\n  # @endif\nc', new Set(['y'])), 'a\nb\nc');
+  assert.equal(applyConditionals('a\n# @if x\nb\n# @endif', new Set()), 'a');
+  assert.throws(() => applyConditionals('# @if x\nb', new Set()), /unclosed/);
+});
+
+test('spoke templates pin mogra.yml to a delivery tag and pass only the secrets it declares', () => {
+  for (const [template, id] of [['spoke', 'pages-spa'], ['spoke-rails', 'rails']]) {
+    const caller = readFileSync(join(ROOT, 'templates', template, '.github/workflows/mogra.yml'), 'utf8');
+    const ref = caller.match(/workflows\/mogra\.yml@(v\d+\.\d+\.\d+-([a-z-]+))/);
+    assert.ok(ref, `${template} must call mogra.yml@<version>-<delivery>`);
+    assert.equal(ref[2], id);
+    assert.match(caller, new RegExp(`control_plane_ref: "${ref[1]}"`));
+    const declared = new Set([...delivery(id).matchAll(/^      ([A-Z_]+):\n        required: false/gm)].map((m) => m[1]));
+    for (const [, name] of caller.matchAll(/^      ([A-Z_]+): \$\{\{ secrets\./gm)) assert.ok(declared.has(name), `${template} passes undeclared secret ${name}`);
+  }
+});
+
+test('portal links each stack to its own latest issue, PR and run by branch name', () => {
+  assert.deepEqual(parseMograBranch('mogra/issue-30-solid-ts-vite'), { issue: 30, stack: 'solid-ts-vite' });
+  assert.equal(parseMograBranch('main'), null);
+  const issue = (number, stackId) => ({ number, stackId, state: 'closed' });
+  const pr = (number, issueNum, stack) => ({ number, title: `feat(${stack}): x (#${issueNum})`, headRef: `mogra/issue-${issueNum}-${stack}`, mergedAt: '2026-11-28T00:00:00Z', createdAt: `2026-11-28T00:00:${String(number).padStart(2, '0')}Z` });
+  const run = (id, branch, mins) => ({ id, headBranch: branch, conclusion: 'success', displayTitle: '', createdAt: '2026-11-28T01:00:00Z', startedAt: '2026-11-28T01:00:00Z', updatedAt: `2026-11-28T01:0${mins}:00Z` });
+  const issues = [issue(3, 'svelte5-ts-vite'), issue(28, 'svelte5-ts-vite'), issue(30, 'solid-ts-vite'), issue(2, 'vue3-ts-vite'), issue(27, 'vue3-ts-vite')];
+  const pulls = [pr(35, 30, 'solid-ts-vite'), pr(34, 29, 'angular-ts'), pr(33, 28, 'svelte5-ts-vite'), pr(32, 27, 'vue3-ts-vite'), pr(21, 3, 'svelte5-ts-vite')];
+  const runs = [run(115, 'mogra/issue-30-solid-ts-vite', 2), run(107, 'mogra/issue-28-svelte5-ts-vite', 1), run(103, 'mogra/issue-27-vue3-ts-vite', 3)];
+  // "#3" must not pick the PR for "#30", nor "#2" the one for "#29".
+  const svelte = matchStackArtifacts('svelte5-ts-vite', issues, pulls, runs, {});
+  assert.deepEqual([svelte.issue.number, svelte.pr.number, svelte.run.id, svelte.durationMs], [28, 33, 107, 60000]);
+  const vue = matchStackArtifacts('vue3-ts-vite', issues, pulls, runs, {});
+  assert.deepEqual([vue.issue.number, vue.pr.number, vue.run.id], [27, 32, 103]);
+  const none = matchStackArtifacts('react19-ts-vite', issues, pulls, runs, {});
+  assert.deepEqual([none.issue, none.pr, none.run], [null, null, null]);
+  // Only this product's stacks get cards: no Rails or Hotwire Native cards on TodoMVC+.
+  assert.deepEqual(productStacks({ 'react19-ts-vite': {} }, issues), ['react19-ts-vite', 'vue3-ts-vite', 'svelte5-ts-vite', 'solid-ts-vite']);
+});
+
+test('setup prompts and templates name the release tag of this package version', () => {
+  const version = `v${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version}`;
+  const ids = DELIVERIES.map((d) => d.id);
+  assert.deepEqual(ids, ['pages-spa', 'rails', 'rails-native']);
+  for (const file of ['setup/pages-spa.md', 'setup/rails.md', 'templates/spoke/.github/workflows/mogra.yml', 'templates/spoke-rails/.github/workflows/mogra.yml']) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    for (const [, tag] of text.matchAll(/\b(v\d+\.\d+\.\d+)(?:-[a-z-]+)?\b/g)) assert.equal(tag, version, `${file} names ${tag}`);
+    for (const [, id] of text.matchAll(/mogra\.yml@v\d+\.\d+\.\d+-([a-z-]+)/g)) assert.ok(ids.includes(id), `${file} names unknown delivery ${id}`);
+  }
+  // A pasted prompt must never collect secrets in chat.
+  for (const file of ['setup/pages-spa.md', 'setup/rails.md']) assert.match(readFileSync(join(ROOT, file), 'utf8'), /Never ask me to paste a token/);
+});
+
+test('only issues from people with write access start the line', () => {
+  for (const workflow of [PAGES_PIPELINE, RAILS_PIPELINE, renderPipeline(LEGACY_PIPELINE)]) {
+    const intakeIf = workflow.slice(workflow.indexOf('  intake:'), workflow.indexOf('    runs-on:', workflow.indexOf('  intake:')));
+    assert.match(intakeIf, /contains\(fromJSON\('\["OWNER","MEMBER","COLLABORATOR"\]'\), github\.event\.issue\.author_association\)/);
+    assert.match(intakeIf, /github\.event\.pull_request\.user\.login == github\.repository_owner/);
   }
 });

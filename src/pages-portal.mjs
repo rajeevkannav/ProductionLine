@@ -145,9 +145,9 @@ export async function fetchGithubTelemetry({ repo, token = '', fetchImpl = globa
   }
   try {
     const [issuesRes, pullsRes, runsRes] = await Promise.allSettled([
-      fetchJson(`https://api.github.com/repos/${repo}/issues?state=all&per_page=30&sort=created&direction=asc`, token, fetchImpl),
-      fetchJson(`https://api.github.com/repos/${repo}/pulls?state=all&per_page=30`, token, fetchImpl),
-      fetchJson(`https://api.github.com/repos/${repo}/actions/runs?per_page=30`, token, fetchImpl),
+      fetchJson(`https://api.github.com/repos/${repo}/issues?state=all&per_page=100&sort=created&direction=desc`, token, fetchImpl),
+      fetchJson(`https://api.github.com/repos/${repo}/pulls?state=all&per_page=100`, token, fetchImpl),
+      fetchJson(`https://api.github.com/repos/${repo}/actions/runs?per_page=100`, token, fetchImpl),
     ]);
     if (issuesRes.status === 'rejected' && pullsRes.status === 'rejected' && runsRes.status === 'rejected') {
       throw issuesRes.reason;
@@ -193,6 +193,7 @@ export async function fetchGithubTelemetry({ repo, token = '', fetchImpl = globa
           id: run.id,
           runNumber: run.run_number,
           displayTitle: run.display_title ?? run.name ?? '',
+          headBranch: run.head_branch ?? '',
           event: run.event,
           status: run.status,
           conclusion: run.conclusion,
@@ -203,7 +204,12 @@ export async function fetchGithubTelemetry({ repo, token = '', fetchImpl = globa
         }))
       : [];
 
-    const candidateRuns = runs.filter((r) => r.conclusion === 'success' && r.event !== 'repository_dispatch').slice(0, 6);
+    // Job timings for the newest successful run of each mogra branch (the runs the stack cards link to).
+    const seenBranches = new Set();
+    const candidateRuns = runs
+      .filter((r) => r.conclusion === 'success' && parseMograBranch(r.headBranch))
+      .filter((r) => !seenBranches.has(r.headBranch) && seenBranches.add(r.headBranch))
+      .slice(0, 20);
     const jobsEntries = await Promise.all(
       candidateRuns.map(async (run) => {
         try {
@@ -240,23 +246,45 @@ function inferStackFromText(text) {
   return '';
 }
 
-function matchIssueArtifacts(stackId, issue, pulls, runs, jobsByRun) {
-  const issueNum = issue?.number;
-  const pr = pulls.find((p) => {
-    if (issueNum && (p.headRef.includes(`issue-${issueNum}-`) || p.title.includes(`#${issueNum}`))) return true;
-    return p.headRef.includes(stackId) || p.title.includes(stackId);
-  }) ?? null;
+/** mogra branches are `mogra/issue-<N>-<stack>`; returns { issue, stack } or null. */
+export function parseMograBranch(ref) {
+  const m = String(ref ?? '').match(/^mogra\/issue-(\d+)-(.+)$/);
+  return m ? { issue: Number(m[1]), stack: m[2] } : null;
+}
 
-  const run = runs.find((r) => {
-    if (issueNum && r.displayTitle.includes(`#${issueNum}`)) return true;
-    return r.displayTitle.includes(stackId);
-  }) ?? null;
+const byNewest = (a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0);
+
+/**
+ * Link a stack to its latest issue, that issue's PR and the PR's verify run by exact identifiers
+ * (the mogra branch name), never by searching titles: "#3" must not match "#30".
+ */
+export function matchStackArtifacts(stackId, issues, pulls, runs, jobsByRun) {
+  const stackPulls = pulls
+    .filter((p) => parseMograBranch(p.headRef)?.stack === stackId)
+    .sort((a, b) => (b.mergedAt ? 1 : 0) - (a.mergedAt ? 1 : 0) || byNewest(a, b));
+  const stackIssues = issues.filter((i) => i.stackId === stackId).sort((a, b) => b.number - a.number);
+  // Prefer the newest issue that has a mogra PR; otherwise the newest issue for the stack.
+  const issue =
+    stackIssues.find((i) => stackPulls.some((p) => parseMograBranch(p.headRef).issue === i.number)) ?? stackIssues[0] ?? null;
+  const pr = issue ? (stackPulls.find((p) => parseMograBranch(p.headRef).issue === issue.number) ?? null) : null;
+
+  const run = pr
+    ? (runs
+        .filter((r) => r.headBranch === pr.headRef && r.conclusion === 'success')
+        .sort(byNewest)[0] ?? null)
+    : null;
 
   const jobs = run ? (jobsByRun[run.id] ?? []) : [];
   const totalJobMs = jobs.reduce((sum, j) => sum + (Number(j.durationMs) || 0), 0);
   const wallMs = run?.startedAt && run?.updatedAt ? new Date(run.updatedAt) - new Date(run.startedAt) : null;
 
-  return { pr, run, jobs, durationMs: wallMs ?? (totalJobMs > 0 ? totalJobMs : null) };
+  return { issue, pr, run, jobs, durationMs: wallMs ?? (totalJobMs > 0 ? totalJobMs : null) };
+}
+
+/** The stacks this product actually has: on disk, or asked for in one of its issues. */
+export function productStacks(diskStacks, issues) {
+  const present = new Set([...Object.keys(diskStacks ?? {}), ...issues.map((i) => i.stackId).filter(Boolean)]);
+  return Object.keys(SUPPORTED_STACKS).filter((id) => present.has(id));
 }
 
 export function renderShowcaseHtml({
@@ -269,23 +297,21 @@ export function renderShowcaseHtml({
   generatedAt = new Date().toISOString(),
 } = {}) {
   const normalizedBase = rootBase.endsWith('/') ? rootBase : `${rootBase}/`;
-  const stackOrder = Object.keys(SUPPORTED_STACKS);
   const { issues = [], pulls = [], runs = [], jobsByRun = {}, apiLive = false } = telemetry;
+  const stackOrder = productStacks(diskStacks, issues);
 
   const rows = stackOrder.map((stackId, index) => {
-    const issue = issues.find((i) => i.stackId === stackId) ?? null;
     const disk = diskStacks[stackId] ?? { stackId, hasPkg: false, built: false, metrics: null };
-    const matched = matchIssueArtifacts(stackId, issue, pulls, runs, jobsByRun);
+    const matched = matchStackArtifacts(stackId, issues, pulls, runs, jobsByRun);
     const isLive = Boolean(disk.built);
     const href = `${normalizedBase}${stackId}/`;
     return {
       order: index + 1,
       stackId,
       label: STACK_LABELS[stackId] ?? stackId,
-      summary: SUPPORTED_STACKS[stackId],
+      summary: SUPPORTED_STACKS[stackId]?.label ?? '',
       isLive,
       href,
-      issue,
       disk,
       ...matched,
     };
@@ -315,7 +341,7 @@ export function renderShowcaseHtml({
 
       const issueLink = row.issue
         ? `<a class="meta-link" href="${escapeHtml(row.issue.htmlUrl)}" target="_blank" rel="noopener noreferrer">Issue #${row.issue.number}</a>`
-        : `<span class="meta-muted">Issue #${row.order}</span>`;
+        : '<span class="meta-muted">No issue yet</span>';
 
       const prLink = row.pr
         ? `<a class="meta-link" href="${escapeHtml(row.pr.htmlUrl)}" target="_blank" rel="noopener noreferrer">PR #${row.pr.number}${row.pr.mergedAt ? ' · Merged' : ''}</a>`
@@ -364,7 +390,7 @@ export function renderShowcaseHtml({
 
       const issueCell = row.issue
         ? `<a href="${escapeHtml(row.issue.htmlUrl)}" target="_blank" rel="noopener noreferrer">#${row.issue.number}</a> <span class="muted">(${escapeHtml(formatUtcTimestamp(row.issue.createdAt))})</span>`
-        : `#${row.order}`;
+        : '—';
 
       const prCell = row.pr
         ? `<a href="${escapeHtml(row.pr.htmlUrl)}" target="_blank" rel="noopener noreferrer">PR #${row.pr.number}</a>`
@@ -407,7 +433,7 @@ export function renderShowcaseHtml({
           : 'Not executed yet';
       return `
       <tr>
-        <td class="mono">${row.issue ? `#${row.issue.number}` : `#${row.order}`} · ${escapeHtml(row.stackId)}</td>
+        <td class="mono">${row.issue ? `#${row.issue.number} · ` : ''}${escapeHtml(row.stackId)}</td>
         <td class="mono num">${escapeHtml(t ? String(t.calls) : '—')}</td>
         <td class="mono num">${escapeHtml(t ? formatTokens(t.promptTokens) : '—')}</td>
         <td class="mono num">${escapeHtml(t ? formatTokens(t.candidatesTokens) : '—')}</td>
@@ -919,7 +945,7 @@ export function renderShowcaseHtml({
     <section id="stacks" aria-labelledby="stacks-heading">
       <div class="section-head">
         <h2 id="stacks-heading">TodoMVC+ Stack Matrix</h2>
-        <p class="section-note">One repository, 5 frontend frameworks built autonomously per GitHub Issue</p>
+        <p class="section-note">One repository, ${stackOrder.length} stack${stackOrder.length === 1 ? '' : 's'} built autonomously per GitHub Issue</p>
       </div>
       <div class="card-grid">
         ${stackCardsHtml}

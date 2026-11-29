@@ -5,6 +5,8 @@ on:
     types: [opened, labeled]
   repository_dispatch:
     types: [mogra.trigger]
+  pull_request:
+    types: [labeled] # PRs built locally by mogra (label mogra:built) are verified, merged and deployed here
 
 permissions: {}
 
@@ -14,20 +16,18 @@ jobs:
       github.event_name != 'issues' ||
       github.event.action == 'opened' ||
       (github.event.action == 'labeled' && (github.event.label.name == 'mogra:approved' || github.event.label.name == 'mogra:run'))
-    # Pinned to the v0.2.0 release track; switch to @v0.2.0 once the tag is cut.
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra-sdlc.yml@feat/v0.2.0
+    # The Rails pipeline: intake -> build -> verify-rails-pg -> deploy (Railway or Render), nothing else.
+    # Pinned to a release; move the tag here and in control_plane_ref together.
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.1-rails
     permissions:
-      actions: read
       contents: write
       issues: write
       pull-requests: write
-      pages: write
-      id-token: write
       deployments: read # mogra waits for the host's deploy of the merge commit
       security-events: write
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "feat/v0.2.0"
+      control_plane_ref: "v0.2.1-rails"
     secrets:
       MOGRA_BOT_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -37,7 +37,3 @@ jobs:
       RENDER_APP_URL: ${{ secrets.RENDER_APP_URL }}
       RAILWAY_APP_URL: ${{ secrets.RAILWAY_APP_URL }}
       RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
