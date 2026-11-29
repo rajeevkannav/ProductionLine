@@ -19,6 +19,8 @@ Every implementation enforces [`wcag-reflow-a11y`](https://github.com/rajeevkann
 
 ## Required Setup on `TodoMVC-Plus`
 
+> **Quicker:** paste [`setup/pages-spa.md`](../../setup/pages-spa.md) into Claude Code in your repository; it does every step below with you. The workflow caller pins `mogra.yml@v0.2.1-pages-spa`, which runs only intake → build → `verify-node-spa` → deploy.
+
 ### 1. Repository Settings
 - **Settings → Actions → General:** Set Workflow permissions to **Read and write permissions** and enable **Allow GitHub Actions to create and approve pull requests**.
 - **Settings → General → Pull Requests:** Enable **Allow auto-merge**.
@@ -33,8 +35,8 @@ gh secret set GEMINI_API_KEY -R rajeevkannav/TodoMVC-Plus
 ```
 
 - `MOGRA_BOT_TOKEN`: Fine-grained PAT (`Contents R/W`, `Issues R/W`, `Pull requests R/W`, `Metadata R`) so auto-merged PRs trigger GitHub Pages cleanly.
-- `GEMINI_API_KEY`: Required for the default `antigravity` / `gemini-2.5-pro` runtime.
+- `GEMINI_API_KEY`: Required for the default `gemini-cli` / `gemini-3.1-flash-lite` runtime. Not needed with `runtime.build: local` (builds on your machine with Claude Code).
 - *(Optional)* `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` only if overriding agents in `.mogra.yaml` to `claude-code` or `codex`.
 
 ### 3. Optional `.mogra.yaml` Override
-Omit `.mogra.yaml` to inherit all `ProductionLine` conventions (`antigravity`, `gemini-2.5-pro`, HITL off), or add `.mogra.yaml` to customize models per agent.
+Omit `.mogra.yaml` to inherit all `ProductionLine` conventions (`gemini-cli`, `gemini-3.1-flash-lite`, HITL off), or add `.mogra.yaml` to customize models per agent.

@@ -2,7 +2,7 @@
 
 # ProductionLine (`mogra`)
 
-**Convention-first, security-hardened Open-Source Software Factory driven by GitHub Issues.**
+**Turn GitHub Issues into verified, deployed software. One pipeline per product, set up with one prompt.**
 
 [![CI](https://github.com/rajeevkannav/ProductionLine/actions/workflows/mogra-ci.yml/badge.svg)](https://github.com/rajeevkannav/ProductionLine/actions/workflows/mogra-ci.yml)
 [![CodeQL](https://github.com/rajeevkannav/ProductionLine/actions/workflows/codeql.yml/badge.svg)](https://github.com/rajeevkannav/ProductionLine/actions/workflows/codeql.yml)
@@ -13,17 +13,34 @@
 
 *Open a GitHub Issue on any onboarded repository → **Intake & Stack Tagging → Discovery & Spec → Isolated Build → Independent Verification (tests, WCAG 2.2 AA reflow, SAST) → Gitleaks & SBOM → Auto-Merge → Deploy (GitHub Pages, Railway + Neon, Render, or mobile artifacts)**.*
 
+**Set up a product with one prompt:** [Pages SPA](setup/pages-spa.md) · [Rails](setup/rails.md) · [Wiki](https://github.com/rajeevkannav/ProductionLine/wiki)
+
 </div>
+
+---
+
+## About
+
+ProductionLine (codename `mogra`) is a control plane that turns GitHub Issues into shipped, verified software. You keep your product in its own repository (a *spoke*); the spoke calls one reusable workflow from this repository, and from then on every issue you open goes through the same line: route the issue to a stack, build the change (in the cloud with a model of your choice, or on your machine with Claude Code), verify it in a separate job that the builder cannot influence, merge it, deploy it, and start the next issue in the plan.
+
+Each kind of product gets its own **delivery**: a pipeline with only the jobs that product needs. Every spoke calls the same file, `mogra.yml`, and the release tag picks the delivery, so a static web app never shows Rails or mobile jobs, and upgrading means changing one tag.
+
+| Delivery | Tag | Pipeline | Setup prompt | Reference product |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pages SPA**: one app per framework under `stacks/<stack>/`, published together on GitHub Pages with a showcase portal | `mogra.yml@v0.2.1-pages-spa` | intake → build → `verify-node-spa` → deploy | [setup/pages-spa.md](setup/pages-spa.md) | [TodoMVC-Plus](https://github.com/rajeevkannav/TodoMVC-Plus) |
+| **Rails**: one Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.2.1-rails` | intake → build → `verify-rails-pg` → deploy | [setup/rails.md](setup/rails.md) | [JumpStart_Pro_Plus](https://github.com/rajeevkannav/JumpStart_Pro_Plus) |
+| **Rails + Hotwire Native**: the above plus Android and iOS clients | `mogra.yml@v0.2.1-rails-native` | adds `verify-android-apk`, `verify-ios-xcode` | [setup/rails.md](setup/rails.md) (answer *yes* to mobile) | |
 
 ---
 
 ## Why ProductionLine (`mogra`)?
 
-- **Zero-Boilerplate Onboarding:** Spoke repos add one ~20-line workflow caller ([`templates/spoke/.github/workflows/mogra.yml`](templates/spoke/.github/workflows/mogra.yml)) and inherit all factory conventions automatically.
+- **One-Prompt Onboarding:** Paste a [setup prompt](setup/) into Claude Code in your product's repository. It asks a few questions, writes the ~25-line workflow caller and `.mogra.yaml`, applies the repository settings and labels after you confirm, and walks you through the tokens without them ever entering the chat.
+- **Only the Jobs You Need:** One pipeline per delivery, pinned by release tag (`mogra.yml@v0.2.1-pages-spa`, `@v0.2.1-rails`), so each product's Actions graph holds only its own jobs and upgrades are a one-tag change.
 - **No Grading Your Own Homework:** Builder, Verifier, Security Auditor, and PR Curator run as isolated roles ([`agents/README.md`](agents/README.md)). Builders cannot weaken tests or modify `.github/workflows/` or `.mogra.yaml`.
 - **Pluggable Models & Harnesses:** Run **Gemini CLI** (Free Tier `gemini-3.1-flash-lite` ready), **Google Antigravity SDK**, **Claude Code**, **OpenAI Codex**, **Goose**, **OpenHands**, or **Aider**—with per-agent model overrides ([`harnesses/README.md`](harnesses/README.md)).
 - **Accessibility & Modern Web Built In:** Enforces WCAG 2.2 AA+, `320px` / 400% zoom zero-overflow reflow, Container Queries, `:has()`, `OKLCH`, `light-dark()`, View Transitions, local-first IndexedDB + `BroadcastChannel`, and `@axe-core/playwright` gates ([`skills/README.md`](skills/README.md)).
-- **Security & Supply-Chain First:** Least-privilege `permissions: {}` per job, env-bound inputs (zero shell injection), protected CI boundaries, Gitleaks secret scanning, `npm audit`, CycloneDX SBOMs, CodeQL, and Dependabot.
+- **Security & Supply-Chain First:** Only issues from people with write access start a build (anyone can open an issue on a public repo), products pin a release tag instead of following `main`, least-privilege `permissions: {}` per job, env-bound inputs (zero shell injection), protected CI boundaries, Gitleaks secret scanning, `npm audit`, CycloneDX SBOMs, CodeQL, and Dependabot.
 - **One Look Across Frameworks (v0.2.0):** All five TodoMVC+ stacks share one UI contract (same DOM skeleton, class names and QuantumBlack tokens), enforced by the builder's static gate; stacks not yet on it get a shared fallback theme at deploy.
 - **Beyond SPAs (v0.2.0):** Grow a full-stack **Rails 8 + PostgreSQL + Hotwire** app one issue at a time (`incremental-feature` mode) with Minitest, RuboCop, **Brakeman**, and `bundler-audit` gates, deploy it to **Railway + Neon** (no credit card) or **Render**, and build **Hotwire Native** Android (`.apk`) and iOS clients from the same repo.
 
@@ -33,56 +50,54 @@
 
 ```mermaid
 flowchart LR
-    I["GitHub Issue Opened\n(Spoke Repo)"] -->|"issues: opened / labeled"| IN["1. Intake & Stack Router\nStamps Stack Label & Metadata"]
+    I["GitHub Issue Opened\n(Spoke Repo, by a collaborator)"] -->|"issues: opened / labeled"| IN["1. Intake & Stack Router\nStamps Stack Label & Metadata"]
     IN -->|"HITL Off (Default)"| DS["2. Discovery, Spec & Build\nPluggable Harness + Skills"]
     IN -->|"HITL On + Missing mogra:approved"| WAIT["Wait for mogra:approved"]
-    DS -->|"Opens PR"| V["3. Independent Verify & Security\nPer-stack job: node-spa / rails-pg / android-apk / ios-xcode\nProtected Paths + Gitleaks + Tests + SAST\nPlaywright 320px Reflow + axe-core + SBOM"]
+    L["Local build\n(Claude Code on your machine)"] -->|"PR labelled mogra:built"| V
+    DS -->|"Opens PR"| V["3. Independent Verify & Security\nThe delivery's job(s): node-spa / rails-pg / android-apk / ios-xcode\nProtected Paths + Gitleaks + Tests + SAST\n320px Reflow + SBOM"]
     V -->|"All Gates Green"| M["4. Auto-Merge & Deploy\nGitHub Pages / Railway or Render (/up check) / mobile artifacts"]
     M -->|"Optional"| DR["5. Cross-Repo Dispatch\nrepository_dispatch"]
 ```
 
 ---
 
-## 60-Second Quickstart (Onboard a Spoke Repo)
+## Quickstart: Onboard a Product with One Prompt
 
-1. Copy [`templates/spoke/.github/workflows/mogra.yml`](templates/spoke/.github/workflows/mogra.yml) into your target repository (e.g., [`TodoMVC-Plus`](https://github.com/rajeevkannav/TodoMVC-Plus)).
-2. Add repository secrets (`MOGRA_BOT_TOKEN` and `GEMINI_API_KEY`, plus optional `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) and enable **Actions write/PR permissions**, **Allow auto-merge**, and **GitHub Pages (GitHub Actions)**.
-3. Open an issue—`mogra` handles everything from stack tagging through live deployment.
+1. Open your product's repository in Claude Code (or another coding agent) with the GitHub CLI (`gh`) signed in.
+2. Paste the setup prompt for your delivery: [**Pages SPA**](setup/pages-spa.md) or [**Rails**](setup/rails.md) (which also covers Rails + Hotwire Native).
+3. Answer its questions (or say "defaults"), approve the settings it lists, and set the tokens it asks for in GitHub or your own terminal.
+4. Open an issue. `mogra` handles everything from stack tagging through live deployment.
 
-See [`templates/spoke/README.md`](templates/spoke/README.md) for the exact step-by-step setup.
-
-**Rails spoke (v0.2.0):** copy [`templates/spoke-rails/`](templates/spoke-rails/) instead. It adds `.mogra.yaml` (`rails8-pg-hotwire`, `incremental-feature`, `deployment.target: railway`), CodeQL, and issue templates. Skip the GitHub Pages step; after the first PR merges, create a Neon database and a Railway service from the repo, then set `DATABASE_URL` and `RAILS_MASTER_KEY`. Neither needs a credit card, so the app can never be billed: when Railway's free credit runs out the service stops. Render (`deployment.target: render`) is still supported but asks for a card. Full guide: [`templates/spoke-rails/README.md`](templates/spoke-rails/README.md).
+Each prompt pins the release it ships with, so following it always produces a setup that matches that tag. Prefer to do it by hand? Follow [`templates/spoke/README.md`](templates/spoke/README.md) (Pages SPA) or [`templates/spoke-rails/README.md`](templates/spoke-rails/README.md) (Rails on Railway + Neon, no credit card; Render is also supported).
 
 ### Local builds with Claude Code (`runtime.build: local`)
 
-Build on your own machine with your Claude subscription while GitHub keeps verifying, merging, deploying and chaining:
+Build on your own machine with your Claude subscription; GitHub still verifies, merges, deploys and chains, and no AI key is stored on GitHub. The setup prompts offer this as the default. From a ProductionLine checkout at your delivery's tag:
 
 ```sh
 node src/local-runner.mjs build --repo <owner>/<repo> --issue 17   # build one issue
 node src/local-runner.mjs next  --repo <owner>/<repo>              # build the issue the chain marked mogra:next
 ```
 
-It builds `rails8-pg-hotwire` incremental features and the five TodoMVC+ Node stacks (which must pass the cross-stack UI contract gate). The runner reads the issue (only issues opened by the repository owner), works in a separate worktree under `~/.mogra/`, runs the issue's Generators, lets Claude Code (`claude -p`, or `MOGRA_CLAUDE_BIN`) edit the app and run the tests, reverts anything outside mogra's rules (protected paths, generated app code, the issue's Files list, append-only Gemfile), runs the same checks as the cloud builder against a throwaway PostgreSQL (for a TodoMVC+ stack: Claude may change only `stacks/<stack>/`, and the checks are the `verify-node-spa` ones: typecheck, lint, unit and Playwright e2e tests, build, `npm audit`, Gitleaks), then pushes a single commit and opens a PR labelled `mogra:built`. That label starts the GitHub verify job (tests, scans, UI review); after merge and a verified deploy, the chain labels the next sub-issue `mogra:next` instead of starting a cloud build. No AI key is needed on GitHub in this mode. Set it in the spoke's `.mogra.yaml`:
+What the runner does:
+
+- Takes only issues opened by the repository owner, one build per issue at a time, in a separate worktree under `~/.mogra/`.
+- Runs the issue's allow-listed Generators, then lets Claude Code edit the app and run the tests.
+- Reverts anything outside mogra's rules: protected paths, generated app code, paths outside the issue's Files list, and Gemfile changes other than added gems. A TodoMVC+ stack may only change `stacks/<stack>/`.
+- Runs the same checks as the cloud builder (for Rails against a throwaway PostgreSQL), then pushes one commit and opens a PR labelled `mogra:built`, which starts verification on GitHub.
+
+### Pin a release and upgrade
+
+Every spoke calls the same reusable workflow, `mogra.yml`, at a tag that names the release and the delivery (see the [delivery table](#about)):
 
 ```yaml
-runtime:
-  build: local
-  harness: claude-code
-  model: sonnet
-```
-
-and add `pull_request: { types: [labeled] }` to the spoke's workflow caller.
-
-### Pin a release
-
-Spoke workflow callers use `@main` by default. To stay on a tested release instead, pin the reusable workflow and the control-plane checkout to a tag:
-
-```yaml
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra-sdlc.yml@v0.2.0
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.1-pages-spa
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "v0.2.0"
+      control_plane_ref: "v0.2.1-pages-spa"
 ```
+
+Move the `uses:` tag and `control_plane_ref` together. Pass only the secrets the delivery declares (see the templates). The pipelines are built from the job fragments in [`pipelines/`](pipelines/) by `node scripts/build-pipelines.mjs`; maintainers cut a release with `node scripts/build-pipelines.mjs --release vX.Y.Z` and push the tags it prints. `mogra-sdlc.yml@main` still runs every job for spokes not yet moved to a tag, and is deprecated.
 
 See [`CHANGELOG.md`](CHANGELOG.md) and [Releases](https://github.com/rajeevkannav/ProductionLine/releases) for what each version changes.
 
@@ -95,11 +110,11 @@ Large features run more reliably as small issues. Create a parent issue labelled
 | Secret | When | Purpose |
 | :--- | :--- | :--- |
 | `MOGRA_BOT_TOKEN` | Always | Fine-grained PAT whose **Repository access includes the spoke repo**, with Contents, Issues, Pull requests: Read and write. The same token can be stored in several spokes if its access list covers each one. |
-| `GEMINI_API_KEY` | Default harness | Or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for `claude-code` / `codex`. |
+| `GEMINI_API_KEY` | Cloud builds, default harness | Or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for `claude-code` / `codex`. Local builds need none. |
 | `RAILS_MASTER_KEY` | Rails stack | 32-hex key (`openssl rand -hex 16`). `mogra` encrypts the new app's `config/credentials.yml.enc` with it during `rails new`; set the same value on the host. Never committed. |
 | `RAILWAY_APP_URL` | `railway` target, optional | Public Railway URL; `mogra` polls `/up` after merge. |
 | `RENDER_DEPLOY_HOOK_URL`, `RENDER_APP_URL` | `render` target, optional | Trigger the deploy after merge and poll `/up`. |
-| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` | Signed Android release | Not needed for debug `.apk`. |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` | `rails-native`, signed Android release only | Not needed for debug `.apk`. |
 
 ---
 
@@ -110,6 +125,8 @@ Large features run more reliably as small issues. Create a parent issue labelled
 | **Agents & SDLC Loop** | [agents/README.md](agents/README.md) | Eight single-purpose SDLC agents (incl. `rails-fullstack-builder`, `mobile-native-builder`), write boundaries, and Mermaid sequence diagram. |
 | **Models & Harnesses** | [harnesses/README.md](harnesses/README.md) | `gemini-cli`, `antigravity`, `claude-code`, `codex`, `goose`, `openhands`, `aider`, and Free-Tier/Paid routing. |
 | **Capabilities & Skills** | [skills/README.md](skills/README.md) | Thirteen modular `SKILL.md` contracts (`wcag-reflow-a11y`, `ultra-modern-web-css`, `security-hardening`, `rails-multi-tenant-security`, `railway-neon-free-tier-ops`, `render-free-tier-ops`, `hotwire-native-mobile`, etc.). |
+| **Setup Prompts** | [setup/pages-spa.md](setup/pages-spa.md) · [setup/rails.md](setup/rails.md) | Paste-in prompts per delivery that configure a product repository end to end. |
+| **Wiki (per-delivery guides)** | [Wiki](https://github.com/rajeevkannav/ProductionLine/wiki) · source in [docs/wiki/](docs/wiki/) | Pages SPA and Rails guides, how the line works, releases and upgrades, troubleshooting. |
 | **Showcase Spoke (`TodoMVC+`)** | [templates/spoke/README.md](templates/spoke/README.md) | Live 5-stack showcase setup (`React 19`, `Vue 3.5`, `Svelte 5`, `Angular`, `Solid`). |
 | **Rails Spoke (Railway + Neon)** | [templates/spoke-rails/README.md](templates/spoke-rails/README.md) | Feature-per-issue Rails 8 app on Railway + Neon (or Render) with Hotwire Native clients (reference: [`JumpStart_Pro_Plus`](https://github.com/rajeevkannav/JumpStart_Pro_Plus)). |
 | **Contributing & Security** | [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | Local checks, adding skills/harnesses, and vulnerability reporting. |
@@ -137,4 +154,6 @@ Zero-config defaults live in [`src/conventions.mjs`](src/conventions.mjs). Spoke
 npm run check
 ```
 
-Runs schema/config validation (`node src/cli.mjs validate`), unit tests (`node --test tests/*.test.mjs`), and shell syntax checks (`bash -n scripts/run-agent.sh`). Licensed under the [MIT License](LICENSE).
+Runs schema/config validation (`node src/cli.mjs validate`), unit tests (`node --test tests/*.test.mjs`), a check that `mogra-sdlc.yml` matches its fragments, and shell syntax checks (`bash -n scripts/run-agent.sh`).
+
+**Releasing:** bump `version` in `package.json` together with the tags in `templates/` and `setup/`, merge to `main`, then run `node scripts/build-pipelines.mjs --release vX.Y.Z` and push the tags it prints (one per delivery). Licensed under the [MIT License](LICENSE).

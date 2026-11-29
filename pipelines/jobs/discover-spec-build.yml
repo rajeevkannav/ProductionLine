@@ -1,0 +1,168 @@
+  discover-spec-build:
+    needs: intake
+    if: >-
+      (needs.intake.outputs.hitl_enabled == 'false' || contains(github.event.issue.labels.*.name, 'mogra:approved')) &&
+      (github.event_name == 'pull_request' || needs.intake.outputs.build_mode != 'local')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number || needs.intake.outputs.local_pr }}
+      branch: ${{ steps.pr.outputs.branch || needs.intake.outputs.local_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: spoke
+          token: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+
+      - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
+        with:
+          repository: ${{ inputs.control_plane_repo }}
+          ref: ${{ inputs.control_plane_ref }}
+          path: control-plane
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request'
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'pull_request'
+        with:
+          python-version: "3.11"
+
+      # @if rails-pg
+      - name: Setup Ruby & PostgreSQL for Rails incremental builds
+        if: github.event_name != 'pull_request' && (needs.intake.outputs.verify_profile == 'rails-pg')
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ hashFiles('spoke/.ruby-version') != '' && 'default' || '3.4' }}
+          working-directory: spoke
+          bundler-cache: true
+
+      - name: Start local PostgreSQL for Rails builder checks
+        if: github.event_name != 'pull_request' && (needs.intake.outputs.verify_profile == 'rails-pg')
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql libpq-dev libvips
+          sudo service postgresql start
+          sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';" || true
+          echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/jumpstart_test" >> "$GITHUB_ENV"
+
+      # @endif
+      - name: Resolve agent plans & execute configured harness
+        if: github.event_name != 'pull_request'
+        id: build
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          STACK: ${{ needs.intake.outputs.stack }}
+          DELIVERY_MODE: ${{ needs.intake.outputs.delivery_mode }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          DEPLOY_TARGET: ${{ needs.intake.outputs.deploy_target }}
+          # @if rails-pg
+          MOGRA_RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
+          # @endif
+        run: |
+          BRANCH="mogra/issue-${ISSUE_NUMBER}-${STACK}"
+          if git -C spoke ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git -C spoke fetch origin "$BRANCH"
+            git -C spoke checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git -C spoke checkout -B "$BRANCH"
+            # `mogra:regenerate` (set alongside `mogra:run`) rebuilds an already-merged stack from scratch.
+            # Only on a fresh branch from main, so re-runs keep any progress already pushed to the issue branch.
+            if jq -e '[.issue.labels[].name] | index("mogra:regenerate")' "$GITHUB_EVENT_PATH" >/dev/null; then
+              echo "[mogra] mogra:regenerate set; removing stacks/${STACK} so the builder regenerates it from the current prompt."
+              rm -rf "spoke/stacks/${STACK}"
+            fi
+          fi
+          {
+            echo "Title: ${ISSUE_TITLE}"
+            echo ""
+            printf '%s\n' "$ISSUE_BODY"
+          } > /tmp/issue-spec.md
+
+          # @if rails-pg
+          if [ "$STACK" = "rails8-pg-hotwire" ] && [ ! -f spoke/config/application.rb ]; then
+            RAILS_MASTER_KEY="$MOGRA_RAILS_MASTER_KEY" bash control-plane/scripts/bootstrap-rails.sh spoke "${REPO_NAME}" "${DEPLOY_TARGET}"
+          fi
+          # The master key is only needed to encrypt credentials during bootstrap; keep it away from the agent.
+          unset MOGRA_RAILS_MASTER_KEY
+          # @endif
+
+          if [ "$DELIVERY_MODE" = "greenfield-stack" ] && [ -f "spoke/stacks/${STACK}/package.json" ]; then
+            echo "[mogra] Existing greenfield implementation found on ${BRANCH}; skipping LLM generation and proceeding to verification."
+          else
+            node control-plane/src/cli.mjs plan-agent --control-plane control-plane --spoke spoke --stack "$STACK" > /tmp/builder-plan.json
+            bash control-plane/scripts/run-agent.sh spoke /tmp/builder-plan.json "$ISSUE_NUMBER" "$STACK" /tmp/issue-spec.md
+          fi
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit & open PR
+        if: github.event_name != 'pull_request'
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          STACK: ${{ needs.intake.outputs.stack }}
+          DELIVERY_MODE: ${{ needs.intake.outputs.delivery_mode }}
+          BRANCH: ${{ steps.build.outputs.branch }}
+        run: |
+          cd spoke
+          git config user.name "mogra-bot[bot]"
+          git config user.email "mogra-bot@users.noreply.github.com"
+          find . -type d \( -name node_modules -o -name dist -o -name playwright-report -o -name test-results -o -name .gradle \) -prune -exec rm -rf {} + 2>/dev/null || true
+          rm -rf vendor/bundle .bundle
+          rm -f config/master.key config/credentials/*.key
+          # Issue titles that are already Conventional Commits (e.g. "feat(core): ...") are used as-is.
+          if printf '%s' "$ISSUE_TITLE" | grep -Eq '^[a-z]+(\([^)]+\))?!?: '; then
+            CHANGE_TITLE="${ISSUE_TITLE} (#${ISSUE_NUMBER})"
+          else
+            CHANGE_TITLE="feat(${STACK}): ${ISSUE_TITLE} (#${ISSUE_NUMBER})"
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            if [ "$DELIVERY_MODE" = "incremental-feature" ]; then
+              git commit -m "$CHANGE_TITLE"
+            else
+              git commit -m "feat(${STACK}): implement TodoMVC+ for #${ISSUE_NUMBER}"
+            fi
+            git push -f origin "$BRANCH"
+          fi
+          git fetch origin main --depth=1 || true
+          if [ "$(git rev-list --count origin/main.."$BRANCH" 2>/dev/null || echo 0)" -gt 0 ]; then
+            EXISTING_PR=$(gh pr list -R "$REPO" --head "$BRANCH" --json number --jq '.[0].number // empty')
+            if [ -n "$EXISTING_PR" ]; then
+              PR_NUM="$EXISTING_PR"
+            else
+              if [ "$DELIVERY_MODE" = "incremental-feature" ]; then
+                PR_TITLE="$CHANGE_TITLE"
+              else
+                PR_TITLE="feat(${STACK}): TodoMVC+ (#${ISSUE_NUMBER})"
+              fi
+              PR_URL=$(gh pr create -R "$REPO" --title "$PR_TITLE" --body "Closes #${ISSUE_NUMBER}" --base main --head "$BRANCH")
+              PR_NUM=$(basename "$PR_URL")
+            fi
+          else
+            PR_NUM=""
+          fi
+          if [ -n "$PR_NUM" ] && jq -e '[.issue.labels[].name] | index("mogra:regenerate")' "$GITHUB_EVENT_PATH" >/dev/null; then
+            # Regenerated code is now on the PR branch; clear the label so later runs never wipe it again.
+            gh issue edit "$ISSUE_NUMBER" -R "$REPO" --remove-label "mogra:regenerate" || true
+          fi
+          echo "pr_number=${PR_NUM}" >> "$GITHUB_OUTPUT"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+

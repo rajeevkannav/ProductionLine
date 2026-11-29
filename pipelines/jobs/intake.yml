@@ -1,0 +1,115 @@
+  intake:
+    # Skip parent issues (mogra:epic) and queued sub-issues when they are opened; chaining starts them later.
+    # Only issues written by people with write access start the line: on a public repository anyone can
+    # open an issue, and its text becomes the builder's prompt.
+    if: >-
+      (github.event_name == 'issues' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) &&
+       !contains(github.event.issue.labels.*.name, 'mogra:epic') &&
+       !(github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'mogra:queued'))) ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+       github.event.label.name == 'mogra:built' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == github.repository_owner &&
+       startsWith(github.event.pull_request.head.ref, 'mogra/issue-'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      stack: ${{ steps.route.outputs.stack }}
+      hitl_enabled: ${{ steps.route.outputs.hitl_enabled }}
+      harness: ${{ steps.route.outputs.harness }}
+      model: ${{ steps.route.outputs.model }}
+      delivery_mode: ${{ steps.route.outputs.delivery_mode }}
+      deploy_target: ${{ steps.route.outputs.deploy_target }}
+      layout: ${{ steps.route.outputs.layout }}
+      subpath: ${{ steps.route.outputs.subpath }}
+      verify_profile: ${{ steps.route.outputs.verify_profile }}
+      deploy_health_path: ${{ steps.route.outputs.deploy_health_path }}
+      build_mode: ${{ steps.route.outputs.build_mode }}
+      issue_number: ${{ steps.issue.outputs.number }}
+      local_pr: ${{ steps.issue.outputs.local_pr }}
+      local_branch: ${{ steps.issue.outputs.local_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: spoke
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.control_plane_repo }}
+          ref: ${{ inputs.control_plane_ref }}
+          path: control-plane
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve the issue (from the issue event, or from a locally built PR's branch)
+        id: issue
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ISSUE: ${{ github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            NUMBER=$(printf '%s' "$PR_BRANCH" | sed -nE 's#^mogra/issue-([0-9]+)-.*#\1#p')
+            [ -n "$NUMBER" ] || { echo "::error::Cannot read the issue number from branch $PR_BRANCH"; exit 1; }
+            echo "local_pr=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "local_branch=${PR_BRANCH}" >> "$GITHUB_OUTPUT"
+          else
+            NUMBER="$EVENT_ISSUE"
+          fi
+          gh issue view "$NUMBER" -R "$REPO" --json title,body,labels > /tmp/issue.json
+          echo "number=${NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Route issue & update stack metadata
+        id: route
+        env:
+          GH_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          ISSUE_TITLE=$(jq -r '.title' /tmp/issue.json)
+          jq -r '.body // ""' /tmp/issue.json > /tmp/issue-body.md
+          LABELS=$(jq -r '[.labels[].name] | join(",")' /tmp/issue.json)
+          CFG=$(node control-plane/src/cli.mjs resolve-config --control-plane control-plane --spoke spoke)
+          RES=$(node control-plane/src/cli.mjs route-issue --control-plane control-plane --spoke spoke --title "$ISSUE_TITLE" --body-file /tmp/issue-body.md --labels "$LABELS")
+
+          STACK=$(printf '%s' "$RES" | jq -r '.stack')
+          VERIFY_PROFILE=$(printf '%s' "$RES" | jq -r '.stackProfile.verifyProfile // "node-spa"')
+          DEPLOY_TARGET=$(printf '%s' "$RES" | jq -r '.deployTarget')
+          # This pipeline only carries the jobs for its own delivery; refuse stacks it cannot verify or deploy.
+          case ",{{verify_profiles}}," in
+            *",${VERIFY_PROFILE},"*) ;;
+            *) echo "::error::Stack ${STACK} needs the ${VERIFY_PROFILE} verify job, which the {{delivery}} pipeline does not include (it verifies: {{verify_profiles}}). Pin the spoke's .github/workflows/mogra.yml to the release tag for this delivery, e.g. mogra.yml@vX.Y.Z-rails."; exit 1 ;;
+          esac
+          case ",{{deploy_targets}}," in
+            *",${DEPLOY_TARGET},"*) ;;
+            *) echo "::error::Deploy target ${DEPLOY_TARGET} is not handled by the {{delivery}} pipeline (it deploys to: {{deploy_targets}})."; exit 1 ;;
+          esac
+          NEW_TITLE=$(printf '%s' "$RES" | jq -r '.title')
+          printf '%s' "$RES" | jq -r '.body' > /tmp/updated-body.md
+
+          gh label create "stack:${STACK}" -R "$REPO" --color "5319e7" --force || true
+          gh label create "mogra:active" -R "$REPO" --color "0075ca" --force || true
+          gh issue edit "$ISSUE_NUMBER" -R "$REPO" --title "$NEW_TITLE" --body-file /tmp/updated-body.md --add-label "stack:${STACK},mogra:active"
+
+          echo "stack=${STACK}" >> "$GITHUB_OUTPUT"
+          echo "hitl_enabled=$(printf '%s' "$CFG" | jq -r '.human_in_the_loop.enabled')" >> "$GITHUB_OUTPUT"
+          echo "harness=$(printf '%s' "$CFG" | jq -r '.runtime.harness')" >> "$GITHUB_OUTPUT"
+          echo "model=$(printf '%s' "$CFG" | jq -r '.runtime.model')" >> "$GITHUB_OUTPUT"
+          echo "delivery_mode=$(printf '%s' "$RES" | jq -r '.deliveryMode')" >> "$GITHUB_OUTPUT"
+          echo "deploy_target=${DEPLOY_TARGET}" >> "$GITHUB_OUTPUT"
+          echo "layout=$(printf '%s' "$RES" | jq -r '.stackProfile.layout // "stacks-subpath"')" >> "$GITHUB_OUTPUT"
+          echo "subpath=$(printf '%s' "$RES" | jq -r '.stackProfile.subpath // ""')" >> "$GITHUB_OUTPUT"
+          echo "verify_profile=${VERIFY_PROFILE}" >> "$GITHUB_OUTPUT"
+          echo "deploy_health_path=$(printf '%s' "$CFG" | jq -r '(.deployment[.deployment.target // ""] // {}).health_path? // "/up"')" >> "$GITHUB_OUTPUT"
+          echo "build_mode=$(printf '%s' "$CFG" | jq -r '.runtime.build // "cloud"')" >> "$GITHUB_OUTPUT"
+
