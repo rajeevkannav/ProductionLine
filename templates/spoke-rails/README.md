@@ -1,4 +1,4 @@
-# Rails 8 Spoke on Railway + Neon (built by ProductionLine / `mogra` v0.2.3)
+# Rails 8 Spoke on Railway + Neon (built by ProductionLine / `mogra` v0.2.4)
 
 > **Quicker:** paste [`setup/rails.md`](../../setup/rails.md) into Claude Code in your repository; it does every step below with you.
 
@@ -22,7 +22,7 @@ Unlike the TodoMVC+ showcase (one new app per stack under `stacks/<id>/`), this 
 Copy everything in this folder (including the dot-files) to the root of the new repository:
 
 - `.mogra.yaml`: set `deployment.railway.service_name`. Pick the harness and model under `runtime` / `agents`.
-- `.github/workflows/mogra.yml`: the workflow caller. It pins the Rails delivery, `mogra.yml@v0.2.3-rails`; move the `uses:` tag and `control_plane_ref` together when upgrading.
+- `.github/workflows/mogra.yml`: the workflow caller. It pins the Rails delivery, `mogra.yml@v0.2.4-rails`; move the `uses:` tag and `control_plane_ref` together when upgrading.
 - `.github/workflows/codeql.yml`: scans `actions` now; Ruby and JS analysis switches on once those files exist.
 - `.github/dependabot.yml`, issue templates (`Target Stack` dropdown read by the router), `SECURITY.md`, `.gitignore`.
 
@@ -77,7 +77,7 @@ Free-tier notes (see [`railway-neon-free-tier-ops`](../../skills/railway-neon-fr
 - Neon free storage is 0.5 GB. SMTP is unreliable on free hosts, so use an HTTP email API.
 
 ### 6. Mobile clients (after the web app is live)
-The `v0.2.3-rails` pipeline has no mobile jobs. When you start the mobile clients, change both tags in `.github/workflows/mogra.yml` to `v0.2.3-rails-native` and pass the four `ANDROID_*` secrets; that pipeline adds `verify-android-apk` (Ubuntu) and `verify-ios-xcode` (macOS). Then open issues labelled `android` / `ios` (or titled `feat(android): …` / `feat(ios): …`). The router selects the matching Hotwire Native stack and builds under `clients/android` or `clients/ios`. A signed `.ipa` requires an Apple Developer account.
+The `v0.2.4-rails` pipeline has no mobile jobs. When you start the mobile clients, change both tags in `.github/workflows/mogra.yml` to `v0.2.4-rails-native` and pass the four `ANDROID_*` secrets; that pipeline adds `verify-android-apk` (Ubuntu) and `verify-ios-xcode` (macOS). Then open issues labelled `android` / `ios` (or titled `feat(android): …` / `feat(ios): …`). The router selects the matching Hotwire Native stack and builds under `clients/android` or `clients/ios`. A signed `.ipa` requires an Apple Developer account.
 
 ---
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -946,4 +947,29 @@ test('the Android verify job runs without a committed wrapper jar and names the 
   assert.match(native, /gradle --no-daemon test lint assembleDebug/);
   assert.match(native, /name: \$\{\{ github\.event\.repository\.name \}\}-android-debug-apk/);
   assert.doesNotMatch(native, /jumpstart-android-debug-apk/);
+});
+
+test('the Android Gradle version step runs under bash -e with and without gradle-wrapper.properties', () => {
+  const native = renderPipeline(DELIVERIES.find((d) => d.id === 'rails-native'));
+  const step = native.match(/- name: Read the project's Gradle version\n[\s\S]*?        run: \|\n([\s\S]*?)\n\n/);
+  assert.ok(step, 'step found');
+  const script = step[1].replace(/^ {10}/gm, '');
+  const dir = mkdtempSync(join(tmpdir(), 'mogra-gradle-step-'));
+  try {
+    const run = () => {
+      const out = join(dir, 'out');
+      writeFileSync(out, '');
+      execFileSync('bash', ['-e', '-c', script], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: out } });
+      return readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(run(), 'version=8.11.1', 'no properties file: default');
+    const wrapper = join(dir, 'spoke/clients/android/gradle/wrapper');
+    mkdirSync(wrapper, { recursive: true });
+    writeFileSync(join(wrapper, 'gradle-wrapper.properties'), 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10.2-bin.zip\n');
+    assert.equal(run(), 'version=8.10.2', 'reads the project version');
+    writeFileSync(join(wrapper, 'gradle-wrapper.properties'), 'distributionBase=GRADLE_USER_HOME\n');
+    assert.equal(run(), 'version=8.11.1', 'no distributionUrl: default');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
