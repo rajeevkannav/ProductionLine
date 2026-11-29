@@ -18,10 +18,10 @@ jobs:
         (github.event.action == 'labeled' && (github.event.label.name == 'mogra:approved' || github.event.label.name == 'mogra:run'))))
     # The Pages SPA pipeline: intake -> build -> verify-node-spa -> deploy, nothing else.
     # Pinned to a release; move the tag here and in control_plane_ref together.
-    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.2-pages-spa
+    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.3-pages-spa
     with:
       control_plane_repo: "rajeevkannav/ProductionLine"
-      control_plane_ref: "v0.2.2-pages-spa"
+      control_plane_ref: "v0.2.3-pages-spa"
     secrets:
       MOGRA_BOT_TOKEN: ${{ secrets.MOGRA_BOT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

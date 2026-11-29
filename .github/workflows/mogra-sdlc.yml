@@ -615,7 +615,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # The runner image ships the Android SDK; only ask for platform-tools. The action's default
+      # also installs the long-removed `tools` package, which fails on ubuntu-26.04 runners.
+      # Gradle downloads the platform and build-tools the project names (licenses are accepted here).
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       # Builders can't commit the binary wrapper jar: without it, provide Gradle at the version the
       # project's gradle-wrapper.properties names (or a current default) and run plain `gradle`.

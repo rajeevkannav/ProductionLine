@@ -19,7 +19,7 @@ Every implementation enforces [`wcag-reflow-a11y`](https://github.com/rajeevkann
 
 ## Required Setup on `TodoMVC-Plus`
 
-> **Quicker:** paste [`setup/pages-spa.md`](../../setup/pages-spa.md) into Claude Code in your repository; it does every step below with you. The workflow caller pins `mogra.yml@v0.2.2-pages-spa`, which runs only intake → build → `verify-node-spa` → deploy.
+> **Quicker:** paste [`setup/pages-spa.md`](../../setup/pages-spa.md) into Claude Code in your repository; it does every step below with you. The workflow caller pins `mogra.yml@v0.2.3-pages-spa`, which runs only intake → build → `verify-node-spa` → deploy.
 
 ### 1. Repository Settings
 - **Settings → Actions → General:** Set Workflow permissions to **Read and write permissions** and enable **Allow GitHub Actions to create and approve pull requests**.
