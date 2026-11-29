@@ -8,15 +8,19 @@
 
 ```mermaid
 flowchart TD
-    CFG["Layer Config\nConventions -> mogra.yaml -> Spoke .mogra.yaml"] --> RES["resolveAgentPlan()\nsrc/harness-runner.mjs"]
-    RES --> CHECK{"API Key & Binary\nPresent?"}
-    CHECK -->|Missing| FAIL["Fail Fast with Clear\nSecret / CLI Error"]
-    CHECK -->|Ready| PROMPT["Assemble Prompt + Concatenated\nSKILL.md Files"]
-    PROMPT --> RUN{"Configured Harness"}
-    RUN -->|antigravity| AGY["google-antigravity Python SDK"]
-    RUN -->|gemini-cli / claude-code / codex| CLI["Vendor CLI Headless Exec"]
-    RUN -->|goose / openhands / aider| OSS["OSS Agent Harness"]
-    AGY & CLI & OSS --> PR["Isolated Branch -> PR -> Independent Verify"]
+    CFG["Layered config<br/>conventions → mogra.yaml → product .mogra.yaml"] --> MODE{"runtime.build"}
+    MODE -->|cloud| RES["resolveAgentPlan()<br/>harness, model, skills"]
+    MODE -->|local| LR["local-runner<br/>Claude Code with your subscription<br/>(no AI key on GitHub)"]
+    RES --> CHECK{"Key & CLI present?"}
+    CHECK -->|missing| FAIL["Fail fast with the missing secret or CLI"]
+    CHECK -->|ready| PROMPT["Prompt = issue + conventions + SKILL.md files"]
+    LR --> PROMPT
+    PROMPT --> RUN{"Harness"}
+    RUN -->|"gemini-cli / Gemini API"| GEM["Whole files returned,<br/>filtered and written by the builder"]
+    RUN -->|claude-code| CC["Edits the tree and runs tests itself<br/>(allow-listed tools)"]
+    RUN -->|"antigravity / codex / goose / openhands / aider"| OSS["Registered adapters"]
+    GEM & CC & OSS --> GUARD["Guardrails + repair rounds"]
+    GUARD --> PR["Pull request → independent verify"]
 ```
 
 ---

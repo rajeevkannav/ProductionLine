@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" width="960" height="320" role="img" aria-labelledby="t d">
+<title id="t">ProductionLine: how an issue becomes deployed software</title>
+<desc id="d">An issue moves through intake, context, harness, guardrails, checks with repair rounds, independent verification and deploy; the next sub-issue then starts.</desc>
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .title { font-size: 17px; font-weight: 600; fill: #ffffff; }
+  .tag { font-size: 12.5px; fill: #9fb3c8; }
+  .name { font-size: 14px; font-weight: 600; fill: #ffffff; text-anchor: middle; }
+  .sub { font-size: 11px; fill: #9fb3c8; text-anchor: middle; }
+  .note { font-size: 11.5px; fill: #c9d7e6; text-anchor: middle; }
+  .gate { font-size: 11px; fill: #7ee2a8; text-anchor: middle; }
+  .wire { stroke: #4f7aa6; stroke-width: 2; fill: none; }
+  .loop { stroke: #4f7aa6; stroke-width: 2; fill: none; stroke-dasharray: 6 5; }
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f7aa6"/></marker></defs>
+<rect x="0" y="0" width="960" height="320" rx="14" fill="#0b1f33"/>
+<text class="title" x="24" y="36">ProductionLine (mogra)</text>
+<text class="tag" x="24" y="57">The agent writes the code. The factory decides what it sees, what it may change, and whether it ships.</text>
+<line class="wire" x1="122" y1="146" x2="133" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="239" y1="146" x2="250" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="356" y1="146" x2="367" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="473" y1="146" x2="484" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="590" y1="146" x2="601" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="707" y1="146" x2="718" y2="146" marker-end="url(#a)"/>
+<line class="wire" x1="824" y1="146" x2="835" y2="146" marker-end="url(#a)"/>
+<path class="loop" d="M655,116 C655,82 421,82 421,114" marker-end="url(#a)"/>
+<text class="note" x="538.0" y="86">repair rounds until the checks pass</text>
+<path class="loop" d="M889,198 V278 H70 V200" marker-end="url(#a)"/>
+<text class="note" x="479.5" y="270">verified and live: the next sub-issue of the milestone starts</text>
+<circle r="7" fill="#ffd166" stroke="#0b1f33" stroke-width="2"><animateMotion dur="10.0s" repeatCount="indefinite" path="M70,146 H889 V278 H70 V146"/></circle>
+<rect x="18" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.0550;0.0750;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.0550;0.0750;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="70" y="151">Issue</text>
+<text class="sub" x="70" y="192">write access only</text>
+<rect x="135" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.0465;0.0615;0.1165;0.1365;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.0465;0.0615;0.1165;0.1365;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="187" y="151">Intake</text>
+<text class="sub" x="187" y="192">stack · delivery</text>
+<rect x="252" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.1080;0.1230;0.1780;0.1980;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.1080;0.1230;0.1780;0.1980;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="304" y="151">Context</text>
+<text class="sub" x="304" y="192">issue · skills</text>
+<rect x="369" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.1695;0.1845;0.2395;0.2595;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.1695;0.1845;0.2395;0.2595;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="421" y="151">Harness</text>
+<text class="sub" x="421" y="192">Claude · Gemini</text>
+<rect x="486" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.2311;0.2461;0.3011;0.3211;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.2311;0.2461;0.3011;0.3211;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="538" y="151">Guardrails</text>
+<text class="sub" x="538" y="192">revert the off-limits</text>
+<rect x="603" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.2926;0.3076;0.3626;0.3826;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.2926;0.3076;0.3626;0.3826;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="655" y="151">Checks</text>
+<text class="sub" x="655" y="192">tests · lint · smoke</text>
+<rect x="720" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.3541;0.3691;0.4241;0.4441;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.3541;0.3691;0.4241;0.4441;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="772" y="151">Verify</text>
+<text class="sub" x="772" y="192">clean checkout</text>
+<rect x="837" y="117" width="104" height="58" rx="9" fill="#12304d" stroke="#2a5a85" stroke-width="1.5"><animate attributeName="fill" values="#12304d;#12304d;#2251ff;#2251ff;#12304d;#12304d" keyTimes="0.0000;0.4156;0.4306;0.4856;0.5056;1.0000" dur="10.0s" repeatCount="indefinite"/><animate attributeName="stroke" values="#2a5a85;#2a5a85;#8fb0ff;#8fb0ff;#2a5a85;#2a5a85" keyTimes="0.0000;0.4156;0.4306;0.4856;0.5056;1.0000" dur="10.0s" repeatCount="indefinite"/></rect>
+<text class="name" x="889" y="151">Deploy</text>
+<text class="sub" x="889" y="192">health check</text>
+<text class="gate" x="772" y="210" opacity="0">✓ tests ✓ lint ✓ secrets ✓ a11y<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.3691;0.3991;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+</svg>

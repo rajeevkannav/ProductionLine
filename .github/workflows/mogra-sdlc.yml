@@ -484,6 +484,13 @@ jobs:
           if [ -f railway.toml ] && [ ! -f Dockerfile ]; then
             echo "::error::railway.toml builds from Dockerfile, which is missing"; exit 1
           fi
+          LOCKS=""
+          for f in yarn.lock package-lock.json pnpm-lock.yaml bun.lockb bun.lock; do
+            if [ -f "$f" ]; then LOCKS="${LOCKS}${f} "; fi
+          done
+          if [ "$(echo $LOCKS | wc -w)" -gt 1 ]; then
+            echo "::warning::More than one JavaScript lockfile (${LOCKS% }): keep the one your Dockerfile and bin/ scripts use and delete the others"
+          fi
           if [ -f package.json ]; then
             if [ -f yarn.lock ]; then
               command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
@@ -927,7 +934,15 @@ jobs:
               echo "::error::Railway deploy of ${SHORT} failed"
               exit 1 ;;
             *)
-              echo "status=Merged ${SHORT}; Railway deploy not finished after 15 minutes (or no Railway GitHub deployment found)" >> "$GITHUB_OUTPUT" ;;
+              # Railway's GitHub deployment status sometimes never leaves "in_progress" although the release
+              # is live. Fall back to the app itself so the chain is not stuck: healthy counts as deployed.
+              if [ -n "$RAILWAY_APP_URL" ] && curl -fsS --max-time 30 "${RAILWAY_APP_URL%/}${HEALTH_PATH}" >/dev/null 2>&1; then
+                echo "healthy=true" >> "$GITHUB_OUTPUT"
+                echo "status=Merged ${SHORT}; Railway's GitHub deployment still reads '${STATE:-missing}' after 15 minutes, but ${RAILWAY_APP_URL} is live and healthy" >> "$GITHUB_OUTPUT"
+                echo "::warning::Railway's deployment status for ${SHORT} is '${STATE:-missing}' after 15 minutes; ${HEALTH_PATH} is healthy, so the chain moves on"
+              else
+                echo "status=Merged ${SHORT}; Railway deploy not finished after 15 minutes (or no Railway GitHub deployment found)" >> "$GITHUB_OUTPUT"
+              fi ;;
           esac
 
       - name: Comment deployment status on Issue

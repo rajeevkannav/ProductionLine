@@ -8,8 +8,9 @@
  * issue's Files list, the Solid migration, .bundle/), and by keeping the Gemfile append-only.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 
 const PROTECTED = [/^\.github\//, /^\.mogra\.yaml$/, /^\.git\//, /^\.bundle\//, /^db\/migrate\/\d+_create_solid_tables\.rb$/];
 const GEM_LINE = /^[ \t]*gem[ \t]+["']([^"']+)["'].*$/gm;
@@ -73,6 +74,16 @@ export function isAllowedChange(path, { locked = new Set(), allowedFiles = null,
 }
 
 /** Keep the Gemfile append-only: the previous Gemfile plus any newly declared gems. */
+/**
+ * Gems whose existing Gemfile line Claude changed (a version pin, options, a group move). The
+ * append-only merge keeps the previous line, so these edits are dropped; mogra reports them.
+ */
+export function droppedGemEdits(previous, next) {
+  const before = new Map([...previous.matchAll(GEM_LINE)].map((m) => [m[1], m[0].trim()]));
+  const changed = [...next.matchAll(GEM_LINE)].filter((m) => before.has(m[1]) && before.get(m[1]) !== m[0].trim()).map((m) => m[1]);
+  return [...new Set(changed)];
+}
+
 export function appendOnlyGemfile(previous, next) {
   const existing = new Set([...previous.matchAll(GEM_LINE)].map((m) => m[1]));
   const added = [...next.matchAll(GEM_LINE)].filter((m) => !existing.has(m[1])).map((m) => m[0].trim());
@@ -99,27 +110,81 @@ export function enforceGuards(workdir, ref, rules) {
   }
   if (kept.includes('Gemfile') && existsSync(join(workdir, 'Gemfile'))) {
     const previous = git(workdir, ['show', `${ref}:Gemfile`]);
-    const merged = appendOnlyGemfile(previous, readFileSync(join(workdir, 'Gemfile'), 'utf8'));
+    const proposed = readFileSync(join(workdir, 'Gemfile'), 'utf8');
+    const dropped = droppedGemEdits(previous, proposed);
+    if (dropped.length) {
+      console.log(`[mogra-claude] Gemfile is append-only: kept the existing line for ${dropped.join(', ')} (edits to existing gems are reverted).`);
+    }
+    const merged = appendOnlyGemfile(previous, proposed);
     writeFileSync(join(workdir, 'Gemfile'), merged);
   }
   return kept;
 }
 
-function claudeBin() {
-  return process.env.MOGRA_CLAUDE_BIN || 'claude';
+/**
+ * The Claude Code CLI to run: MOGRA_CLAUDE_BIN, else `claude` on PATH, else the newest copy bundled
+ * with the Claude desktop app on macOS (~/Library/Application Support/Claude/claude-code/<version>/
+ * <build>/claude.app/Contents/MacOS/claude). Falls back to `claude` so the error names the command.
+ */
+export function findClaudeBin({ env = process.env, home = homedir(), platform = process.platform, exists = existsSync, list = safeList, mtime = safeMtime } = {}) {
+  if (env.MOGRA_CLAUDE_BIN) return env.MOGRA_CLAUDE_BIN;
+  for (const dir of String(env.PATH ?? '').split(delimiter).filter(Boolean)) {
+    if (exists(join(dir, 'claude'))) return join(dir, 'claude');
+  }
+  if (platform === 'darwin') {
+    const root = join(home, 'Library', 'Application Support', 'Claude', 'claude-code');
+    const found = list(root).flatMap((version) =>
+      list(join(root, version)).map((build) => join(root, version, build, 'claude.app', 'Contents', 'MacOS', 'claude')),
+    ).filter((path) => exists(path));
+    if (found.length) return found.sort((a, b) => mtime(b) - mtime(a))[0];
+  }
+  return 'claude';
 }
+
+function safeList(dir) {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function safeMtime(path) {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+let cachedClaudeBin;
+function claudeBin() {
+  cachedClaudeBin ??= findClaudeBin();
+  return cachedClaudeBin;
+}
+
+/** The usage-limit notice in Claude Code's output (e.g. "Claude usage limit reached… resets 3pm"), or null. */
+export function usageLimitNotice(text) {
+  const match = String(text ?? '').match(/[^\n".{}]*(usage limit|limit reached|rate limit|hit your limit|out of (?:extra )?usage)[^\n"{}]*/i);
+  return match ? match[0].trim().slice(0, 300) : null;
+}
+
+export const DEFAULT_MAX_TURNS = 80;
 
 /** Run one headless Claude Code pass in `workdir`; returns { result, costUsd, usage }. */
 export function runClaude({ workdir, cwd = workdir, prompt, model = 'sonnet', phase = 'build', telemetry = [] }) {
   const started = Date.now();
-  const raw = execFileSync(
+  const maxTurns = Number(process.env.MOGRA_CLAUDE_MAX_TURNS) || DEFAULT_MAX_TURNS;
+  let raw;
+  try {
+    raw = execFileSync(
     claudeBin(),
     [
       '-p',
       '--model', model,
       '--output-format', 'json',
       '--permission-mode', 'acceptEdits',
-      '--max-turns', String(Number(process.env.MOGRA_CLAUDE_MAX_TURNS) || 80),
+      '--max-turns', String(maxTurns),
       '--allowedTools', ALLOWED_TOOLS.join(','),
       '--disallowedTools', DISALLOWED_TOOLS.join(','),
     ],
@@ -133,13 +198,23 @@ export function runClaude({ workdir, cwd = workdir, prompt, model = 'sonnet', ph
       env: { ...process.env, CI: 'true' },
     },
   );
+  } catch (err) {
+    // Claude Code exits non-zero on a usage limit; its JSON (or text) is on stdout, not in err.message.
+    const notice = usageLimitNotice(`${err.stdout ?? ''}\n${err.stderr ?? ''}`);
+    if (notice) throw new Error(`Claude usage limit reached during ${phase}: ${notice}. Nothing was pushed; run the build again after the limit resets.`);
+    throw err;
+  }
   let parsed = {};
   try {
     parsed = JSON.parse(raw);
   } catch {
     parsed = { result: raw };
   }
-  if (parsed.is_error) throw new Error(`Claude Code ${phase} failed: ${String(parsed.result ?? '').slice(0, 500)}`);
+  if (parsed.is_error) {
+    const notice = usageLimitNotice(parsed.result);
+    if (notice) throw new Error(`Claude usage limit reached during ${phase}: ${notice}. Nothing was pushed; run the build again after the limit resets.`);
+    throw new Error(`Claude Code ${phase} failed: ${String(parsed.result ?? '').slice(0, 500)}`);
+  }
   telemetry.push({
     phase,
     timestamp: new Date().toISOString(),
@@ -152,7 +227,10 @@ export function runClaude({ workdir, cwd = workdir, prompt, model = 'sonnet', ph
     cacheReadTokens: parsed.usage?.cache_read_input_tokens ?? 0,
     elapsedMs: Date.now() - started,
   });
-  console.log(`[mogra-claude] ${phase}: ${parsed.num_turns ?? '?'} turns.`);
+  console.log(`[mogra-claude] ${phase}: ${parsed.num_turns ?? '?'} turns (limit ${maxTurns}).`);
+  if ((parsed.num_turns ?? 0) > maxTurns) {
+    console.log(`[mogra-claude] Warning: ${phase} used ${parsed.num_turns} turns, over the --max-turns limit of ${maxTurns}. Split issues this large (aim for ~20 files each).`);
+  }
   return parsed;
 }
 
@@ -170,6 +248,7 @@ export function claudeInstructions({ stack, generators = [], locked = new Set(),
       : []),
     ...(allowedFiles ? [`- Only change these paths (anything else is reverted): ${allowedFiles.join(', ')}.`] : []),
     '- Never change .github/, .mogra.yaml, .bundle/, db/migrate/*_create_solid_tables.rb, the `gem "rails"` line or config.load_defaults. Add gems by adding lines to the Gemfile (existing gems stay).',
+    '- The Gemfile is append-only: new `gem` lines are kept, but any change to an existing gem line (a version pin, options, a group move) is reverted after you finish. Never edit or pin an existing gem, and never write a test that depends on doing so; the lockfile already pins versions.',
     '- Minitest 6 has no `stub` / `minitest/mock`: use `define_singleton_method` (restored in `ensure`) or dependency injection.',
     '- Test behaviour (responses, redirects, records, emails, visible text), never CSS class names or element counts.',
     '- Never hard-code password-like strings in tests (the Gitleaks secret scan fails the PR): use one helper such as `def test_password = "x" * 16` or `SecureRandom.alphanumeric(16)`.',

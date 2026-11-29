@@ -18,5 +18,29 @@ The PR changed `.github/workflows/` or `.mogra.yaml`. Those are owner-only; make
 **Local runner: issue is locked**
 Another `local-runner build|next` is already working on that issue. Locks left by a stopped process are taken over automatically.
 
+**Local runner: `Claude usage limit reached`**
+Claude Code stopped on your plan's usage limit. Nothing was pushed and the issue is labelled `mogra:next` again: run `next` once the limit resets.
+
+**Local runner: `Gemfile is append-only: kept the existing line for <gem>`**
+Claude edited an existing gem line (usually a version pin); mogra keeps the Gemfile append-only and restored the old line. `Gemfile.lock` already pins versions. Don't write issues that ask to change existing gem lines.
+
+**Local runner: `used N turns, over the --max-turns limit`**
+The issue was too big for one pass. It may still pass, but split issues like it into pieces of about 20 files (see [[Writing Issues|Writing-Issues]]).
+
+**Local runner: `This runner is ProductionLine X, but the product's workflow pins vY`**
+Your checkout and the product's pinned tag differ, so the build follows different rules from the GitHub verify job. Check out the pinned tag, or upgrade the product.
+
+**`refusing to allow an OAuth App to create or update workflow` when pushing a tag change**
+Your GitHub login lacks the `workflow` scope. Run `gh auth refresh -s workflow`, or push from a `gh repo clone`.
+
+**Railway: `Railway's GitHub deployment still reads 'in_progress' after 15 minutes, but … is live and healthy`**
+Railway sometimes never finishes its GitHub deployment status. mogra falls back to the app's health check and moves the chain on; check the Railway dashboard if the release looks old.
+
+**Warning: `More than one JavaScript lockfile`**
+Keep the lockfile your Dockerfile and `bin/` scripts use (for example `yarn.lock`) and delete the others, so local, CI and production install the same packages.
+
+**Warning: `Production mail uses delivery_method :test`**
+No email leaves the app (confirmations, password resets, invitations). Fine for a first deploy; add an HTTP email API (for example Resend) before real users sign up.
+
 **Pages shows a stack as "No issue yet"**
 The portal links a stack to an issue only when that issue is labelled `stack:<id>` (intake adds it) or names the stack. Open the issue through the issue form.

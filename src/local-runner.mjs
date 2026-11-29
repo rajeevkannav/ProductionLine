@@ -5,11 +5,13 @@
  *
  *   node src/local-runner.mjs build --repo owner/name --issue 17 [--model sonnet] [--keep]
  *   node src/local-runner.mjs next  --repo owner/name            # build the issue marked mogra:next
+ *   node src/local-runner.mjs refresh --repo owner/name          # re-verify open mogra:built PRs (after a pipeline upgrade)
  *
  * Supports rails8-pg-hotwire incremental features, the TodoMVC+ Node stacks (stacks/<stack>/) and the
  * Hotwire Native Android client (clients/android/; Gradle runs here only with a JDK + Android SDK, else on GitHub).
  *
- * Needs: `gh` (signed in), the `claude` CLI signed in to your subscription (or MOGRA_CLAUDE_BIN),
+ * Needs: `gh` (signed in), the `claude` CLI signed in to your subscription (found on PATH, in the Claude
+ * desktop app on macOS, or set MOGRA_CLAUDE_BIN),
  * and Node; Rails builds also need Ruby + Bundler and PostgreSQL binaries (initdb/pg_ctl). Nothing on this machine listens
  * to GitHub: you start each build, and only issues opened by the repository owner are built.
  */
@@ -26,9 +28,22 @@ import { buildIssueUpdate } from './issue-router.mjs';
 const CONTROL_PLANE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const BUILT_LABEL = 'mogra:built';
 export const NEXT_LABEL = 'mogra:next';
+const RUNNER_VERSION = JSON.parse(readFileSync(join(CONTROL_PLANE, 'package.json'), 'utf8')).version;
 
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
 const log = (msg) => console.log(`[mogra-local] ${msg}`);
+
+/** The ProductionLine version a product's workflow pins (`mogra.yml@v0.2.5-rails` → `0.2.5`), or null. */
+export function pinnedPipelineVersion(workflowText) {
+  const match = String(workflowText ?? '').match(/ProductionLine\/\.github\/workflows\/[\w.-]+\.ya?ml@v(\d+\.\d+\.\d+)/);
+  return match ? match[1] : null;
+}
+
+/** A warning when this checkout's version differs from the one the product's GitHub verify job runs. */
+export function versionMismatchWarning(runnerVersion, pinned) {
+  if (!pinned || pinned === runnerVersion) return null;
+  return `This runner is ProductionLine ${runnerVersion}, but the product's workflow pins v${pinned}: the build follows ${runnerVersion}'s rules while GitHub verifies with v${pinned}. Check out v${pinned}, or move the product to v${runnerVersion}.`;
+}
 
 /** Conventional-commit title used by the cloud build too. */
 export function changeTitle(issueTitle, issueNumber, stack) {
@@ -155,14 +170,27 @@ export function lockPath(repo, issue) {
 
 export async function build({ repo, issue, model, keep = false }) {
   const release = acquireLock(lockPath(repo, issue), `${repo}#${issue}`);
+  const state = { claimed: false };
   try {
-    return await buildLocked({ repo, issue, model, keep });
+    return await buildLocked({ repo, issue, model, keep, state });
+  } catch (err) {
+    // A failed build (tests, a usage limit, a crash) leaves nothing pushed: give the issue back to the chain.
+    if (state.claimed) {
+      try {
+        sh('gh', ['issue', 'edit', String(issue), '-R', repo, '--add-label', NEXT_LABEL, '--remove-label', 'mogra:active']);
+        const limited = err.status === 75 || /usage limit/i.test(err.message);
+        log(`#${issue} is labelled ${NEXT_LABEL} again: run \`next\` to retry${limited ? ' after your Claude usage limit resets' : ''}.`);
+      } catch {
+        log(`Could not relabel #${issue}; add ${NEXT_LABEL} to it by hand before retrying.`);
+      }
+    }
+    throw err;
   } finally {
     release();
   }
 }
 
-async function buildLocked({ repo, issue, model, keep }) {
+async function buildLocked({ repo, issue, model, keep, state = {} }) {
   const owner = repo.split('/')[0];
   const data = JSON.parse(sh('gh', ['issue', 'view', String(issue), '-R', repo, '--json', 'title,body,labels,author,state']));
   if (data.state !== 'OPEN') throw new Error(`#${issue} is ${data.state.toLowerCase()}`);
@@ -172,9 +200,15 @@ async function buildLocked({ repo, issue, model, keep }) {
   const labels = (data.labels ?? []).map((l) => l.name);
   if (labels.includes('mogra:epic')) throw new Error(`#${issue} is a milestone epic; build its sub-issues instead.`);
   // Claim the issue before the (slow) clone so a `next` started meanwhile moves on instead of picking it again.
-  if (labels.includes(NEXT_LABEL)) sh('gh', ['issue', 'edit', String(issue), '-R', repo, '--remove-label', NEXT_LABEL]);
+  if (labels.includes(NEXT_LABEL)) {
+    sh('gh', ['issue', 'edit', String(issue), '-R', repo, '--remove-label', NEXT_LABEL]);
+    state.claimed = true;
+  }
 
   const clone = ensureClone(repo);
+  const workflow = join(clone, '.github', 'workflows', 'mogra.yml');
+  const mismatch = versionMismatchWarning(RUNNER_VERSION, pinnedPipelineVersion(existsSync(workflow) ? readFileSync(workflow, 'utf8') : ''));
+  if (mismatch) log(`Warning: ${mismatch}`);
   const config = loadConfig({ controlPlaneDir: CONTROL_PLANE, spokeDir: clone });
   const routed = buildIssueUpdate({ title: data.title, body: data.body ?? '', labels, config });
   const stack = routed.stack;
@@ -295,9 +329,37 @@ async function buildLocked({ repo, issue, model, keep }) {
 }
 
 /** The open issue labelled mogra:next (set by the chain after a verified deploy), if any. */
-export function nextIssue(repo) {
-  const n = sh('gh', ['issue', 'list', '-R', repo, '--label', NEXT_LABEL, '--state', 'open', '--json', 'number', '--jq', '.[0].number // empty']);
-  return n ? Number(n) : null;
+export async function nextIssue(repo, { attempts = 5, delayMs = 6000, list = listNext } = {}) {
+  // A label added a moment ago can take a few seconds to show in GitHub's issue list: retry briefly.
+  for (let i = 0; i < attempts; i += 1) {
+    const n = list(repo);
+    if (n) return Number(n);
+    if (i < attempts - 1) await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return null;
+}
+
+function listNext(repo) {
+  return sh('gh', ['issue', 'list', '-R', repo, '--label', NEXT_LABEL, '--state', 'open', '--json', 'number', '--jq', '.[0].number // empty']);
+}
+
+/**
+ * Re-verify every open PR labelled mogra:built, e.g. after the product moved to a new pipeline tag:
+ * bring each branch up to date with main (so its merge ref runs the new workflow) and relabel it.
+ */
+export function refreshBuiltPrs(repo) {
+  const prs = sh('gh', ['pr', 'list', '-R', repo, '--label', BUILT_LABEL, '--state', 'open', '--json', 'number', '--jq', '.[].number']).split('\n').filter(Boolean);
+  if (!prs.length) return log(`No open ${BUILT_LABEL} PRs in ${repo}.`);
+  for (const pr of prs) {
+    try {
+      sh('gh', ['pr', 'update-branch', pr, '-R', repo]);
+    } catch {
+      /* already up to date */
+    }
+    sh('gh', ['pr', 'edit', pr, '-R', repo, '--remove-label', BUILT_LABEL]);
+    sh('gh', ['pr', 'edit', pr, '-R', repo, '--add-label', BUILT_LABEL]);
+    log(`PR #${pr} updated from main and relabelled ${BUILT_LABEL}: GitHub verifies it again.`);
+  }
 }
 
 async function main() {
@@ -310,11 +372,13 @@ async function main() {
     if (!flags.issue) throw new Error('--issue <number> is required');
     await build({ repo: flags.repo, issue: Number(flags.issue), model: flags.model, keep: flags.keep === 'true' });
   } else if (command === 'next') {
-    const issue = nextIssue(flags.repo);
+    const issue = await nextIssue(flags.repo);
     if (!issue) return log(`No open issue labelled ${NEXT_LABEL} in ${flags.repo}.`);
     await build({ repo: flags.repo, issue, model: flags.model, keep: flags.keep === 'true' });
+  } else if (command === 'refresh') {
+    refreshBuiltPrs(flags.repo);
   } else {
-    throw new Error('Usage: node src/local-runner.mjs <build --issue N | next> --repo owner/name [--model sonnet] [--keep]');
+    throw new Error('Usage: node src/local-runner.mjs <build --issue N | next | refresh> --repo owner/name [--model sonnet] [--keep]');
   }
 }
 

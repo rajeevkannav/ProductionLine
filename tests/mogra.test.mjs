@@ -984,3 +984,79 @@ test('the Android Gradle version step runs under bash -e with and without gradle
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('learnings v0.3: Claude binary lookup prefers MOGRA_CLAUDE_BIN, then PATH, then the newest desktop-app copy', async () => {
+  const { findClaudeBin } = await import('../src/claude-provider.mjs');
+  const home = '/Users/me';
+  const root = join(home, 'Library', 'Application Support', 'Claude', 'claude-code');
+  const older = join(root, '2.1.300', 'aaa', 'claude.app', 'Contents', 'MacOS', 'claude');
+  const newer = join(root, '2.1.330', 'bbb', 'claude.app', 'Contents', 'MacOS', 'claude');
+  const tree = { [root]: ['2.1.300', '2.1.330'], [join(root, '2.1.300')]: ['aaa'], [join(root, '2.1.330')]: ['bbb'] };
+  const opts = (env, files) => ({ env, home, platform: 'darwin', exists: (p) => files.includes(p), list: (d) => tree[d] ?? [], mtime: (p) => (p === newer ? 2 : 1) });
+  assert.equal(findClaudeBin(opts({ MOGRA_CLAUDE_BIN: '/opt/claude', PATH: '/bin' }, [])), '/opt/claude');
+  assert.equal(findClaudeBin(opts({ PATH: '/usr/local/bin:/bin' }, ['/bin/claude', older, newer])), '/bin/claude');
+  assert.equal(findClaudeBin(opts({ PATH: '/bin' }, [older, newer])), newer);
+  assert.equal(findClaudeBin({ ...opts({ PATH: '/bin' }, [older, newer]), platform: 'linux' }), 'claude');
+});
+
+test('learnings v0.3: usage-limit notices are recognised, ordinary failures are not', async () => {
+  const { usageLimitNotice } = await import('../src/claude-provider.mjs');
+  assert.equal(usageLimitNotice('{"type":"result","is_error":true,"result":"Claude AI usage limit reached|1764417600"}'), 'Claude AI usage limit reached|1764417600');
+  assert.match(usageLimitNotice("You've hit your limit · resets 3pm (Europe/London)"), /hit your limit · resets 3pm/);
+  assert.equal(usageLimitNotice('3 failures, 0 errors'), null);
+  assert.equal(usageLimitNotice(undefined), null);
+});
+
+test('learnings v0.3: edits to existing Gemfile lines are detected (the append-only merge drops them) and Claude is told', async () => {
+  const { droppedGemEdits, appendOnlyGemfile, claudeInstructions } = await import('../src/claude-provider.mjs');
+  const before = 'gem "rails", "~> 8.1"\ngem "solid_cable"\n';
+  const after = 'gem "rails", "~> 8.1"\ngem "solid_cable", "~> 4.1.0"\ngem "simplecov", require: false\n';
+  assert.deepEqual(droppedGemEdits(before, after), ['solid_cable']);
+  assert.doesNotMatch(appendOnlyGemfile(before, after), /solid_cable", "~> 4\.1\.0"/);
+  assert.match(appendOnlyGemfile(before, after), /gem "simplecov", require: false/);
+  assert.deepEqual(droppedGemEdits(before, `${before}gem "rotp"\n`), []);
+  assert.match(claudeInstructions({ stack: 'rails8-pg-hotwire' }), /Gemfile is append-only[\s\S]*Never edit or pin an existing gem/);
+});
+
+test('learnings v0.3: the runner warns when its version differs from the product pin, and next retries briefly', async () => {
+  const { pinnedPipelineVersion, versionMismatchWarning, nextIssue } = await import('../src/local-runner.mjs');
+  const caller = '    uses: rajeevkannav/ProductionLine/.github/workflows/mogra.yml@v0.2.5-rails-native\n';
+  assert.equal(pinnedPipelineVersion(caller), '0.2.5');
+  assert.equal(pinnedPipelineVersion('uses: rajeevkannav/ProductionLine/.github/workflows/mogra-sdlc.yml@main'), null);
+  assert.equal(versionMismatchWarning('0.2.5', '0.2.5'), null);
+  assert.equal(versionMismatchWarning('0.3.0', null), null);
+  assert.match(versionMismatchWarning('0.3.0', '0.2.5'), /pins v0\.2\.5/);
+  let calls = 0;
+  assert.equal(await nextIssue('o/r', { attempts: 3, delayMs: 1, list: () => (++calls === 3 ? '42' : '') }), 42);
+  assert.equal(await nextIssue('o/r', { attempts: 2, delayMs: 1, list: () => '' }), null);
+});
+
+test('learnings v0.3: Railway deploy falls back to the live health check when the GitHub status never settles', () => {
+  const rails = delivery('rails');
+  assert.match(rails, /still reads '\$\{STATE:-missing\}' after 15 minutes, but \$\{RAILWAY_APP_URL\} is live and healthy/);
+  const fallback = rails.slice(rails.indexOf('            *)\n              # Railway'));
+  assert.match(fallback.slice(0, 900), /echo "healthy=true"/);
+});
+
+test('learnings v0.3: the lockfile check runs under bash -e with zero, one and two lockfiles', () => {
+  const rails = delivery('rails');
+  const block = rails.match(/( {10}LOCKS=""\n[\s\S]*?\n {10}fi\n)/);
+  assert.ok(block, 'lockfile check found');
+  const script = block[1].replace(/^ {10}/gm, '');
+  const dir = mkdtempSync(join(tmpdir(), 'mogra-locks-'));
+  try {
+    const run = () => execFileSync('bash', ['-eo', 'pipefail', '-c', script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(run(), '');
+    writeFileSync(join(dir, 'yarn.lock'), '');
+    assert.equal(run(), '');
+    writeFileSync(join(dir, 'package-lock.json'), '{}');
+    assert.match(run(), /::warning::More than one JavaScript lockfile \(yarn\.lock package-lock\.json\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('learnings v0.3: the production smoke check warns when mail is dropped by delivery_method :test', () => {
+  const smoke = readFileSync(join(ROOT, 'scripts/rails-production-smoke.rb'), 'utf8');
+  assert.match(smoke, /delivery_method == :test[\s\S]*::warning::Production mail uses delivery_method :test/);
+});

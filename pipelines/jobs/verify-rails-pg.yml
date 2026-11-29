@@ -80,6 +80,13 @@
           if [ -f railway.toml ] && [ ! -f Dockerfile ]; then
             echo "::error::railway.toml builds from Dockerfile, which is missing"; exit 1
           fi
+          LOCKS=""
+          for f in yarn.lock package-lock.json pnpm-lock.yaml bun.lockb bun.lock; do
+            if [ -f "$f" ]; then LOCKS="${LOCKS}${f} "; fi
+          done
+          if [ "$(echo $LOCKS | wc -w)" -gt 1 ]; then
+            echo "::warning::More than one JavaScript lockfile (${LOCKS% }): keep the one your Dockerfile and bin/ scripts use and delete the others"
+          fi
           if [ -f package.json ]; then
             if [ -f yarn.lock ]; then
               command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
