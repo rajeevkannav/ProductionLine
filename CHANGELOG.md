@@ -4,6 +4,16 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
+
+### Added
+- **Local Android builds.** `local-runner build|next` now takes `android-hotwire-native` issues: Claude Code works only in `clients/android/` with Android-specific rules (Kotlin, Gradle Kotlin DSL, Hotwire Native, JVM unit tests, clean lint). With a JDK and an Android SDK, the runner runs the same `gradle test lint assembleDebug` as GitHub; without them it checks the project files and the secret scan, and Gradle runs in the `verify-android-apk` job.
+
+### Fixed
+- `verify-android-apk` no longer needs a committed Gradle wrapper jar (a binary builders can't write): without it, the job sets up Gradle at the version `gradle-wrapper.properties` names and runs `gradle`. The debug APK artifact is named after the product (`<repo>-android-debug-apk`) instead of `jumpstart-android-debug-apk`.
+- Android checks looked for Gradle files at the repository root instead of `clients/android/`.
+
+
 ## [0.2.1] - 2026-11-29
 
 ### Added

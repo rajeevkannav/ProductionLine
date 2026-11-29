@@ -8,9 +8,9 @@ This wiki holds the detailed, per-product guides. Anything that must match a rel
 
 | Delivery | Use it for | Tag | Guide |
 | :--- | :--- | :--- | :--- |
-| Pages SPA | Static single-page apps on GitHub Pages | `mogra.yml@v0.2.1-pages-spa` | [[Delivery: Pages SPA|Delivery-Pages-SPA]] |
-| Rails | One Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.2.1-rails` | [[Delivery: Rails|Delivery-Rails]] |
-| Rails + Hotwire Native | The Rails app plus Android and iOS clients | `mogra.yml@v0.2.1-rails-native` | [[Delivery: Rails|Delivery-Rails#mobile-clients-rails-native]] |
+| Pages SPA | Static single-page apps on GitHub Pages | `mogra.yml@v0.2.2-pages-spa` | [[Delivery: Pages SPA|Delivery-Pages-SPA]] |
+| Rails | One Rails 8 app grown issue by issue, on Railway + Neon or Render | `mogra.yml@v0.2.2-rails` | [[Delivery: Rails|Delivery-Rails]] |
+| Rails + Hotwire Native | The Rails app plus Android and iOS clients | `mogra.yml@v0.2.2-rails-native` | [[Delivery: Rails|Delivery-Rails#mobile-clients-rails-native]] |
 
 Every spoke calls the same file, `.github/workflows/mogra.yml`; the tag picks the release and the delivery. Each delivery's pipeline holds only its own jobs, so a static web app never shows Rails or mobile jobs.
 

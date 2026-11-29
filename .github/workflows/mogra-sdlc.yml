@@ -617,18 +617,37 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
+      # Builders can't commit the binary wrapper jar: without it, provide Gradle at the version the
+      # project's gradle-wrapper.properties names (or a current default) and run plain `gradle`.
+      - name: Read the project's Gradle version
+        id: gradle_version
+        if: hashFiles('spoke/clients/android/gradle/wrapper/gradle-wrapper.jar') == ''
+        run: |
+          PROPS=spoke/clients/android/gradle/wrapper/gradle-wrapper.properties
+          VERSION=$( [ -f "$PROPS" ] && sed -nE 's#.*gradle-([0-9][0-9.]*)-(bin|all)\.zip.*#\1#p' "$PROPS" | head -n1 )
+          echo "version=${VERSION:-8.11.1}" >> "$GITHUB_OUTPUT"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: hashFiles('spoke/clients/android/gradle/wrapper/gradle-wrapper.jar') == ''
+        with:
+          gradle-version: ${{ steps.gradle_version.outputs.version }}
+
       - name: Build, test, lint & emit Android APK
         run: |
           cd spoke/clients/android
-          chmod +x gradlew
-          ./gradlew test lint assembleDebug
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon test lint assembleDebug
+          else
+            gradle --no-daemon test lint assembleDebug
+          fi
 
       - name: Upload Android Debug APK artifact
         if: hashFiles('spoke/clients/android/app/build/outputs/apk/debug/*.apk') != ''
         continue-on-error: true # artifact storage hiccups must not fail a verified PR
         uses: actions/upload-artifact@v4
         with:
-          name: jumpstart-android-debug-apk
+          name: ${{ github.event.repository.name }}-android-debug-apk
           path: spoke/clients/android/app/build/outputs/apk/debug/*.apk
 
   verify-ios-xcode:
