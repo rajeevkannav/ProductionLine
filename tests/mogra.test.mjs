@@ -940,6 +940,8 @@ test('local builds take the Android client: clients/android scope, Android rules
 test('the Android verify job runs without a committed wrapper jar and names the APK after the product', () => {
   const native = renderPipeline(DELIVERIES.find((d) => d.id === 'rails-native'));
   assert.match(native, /gradle\/actions\/setup-gradle@v4/);
+  // setup-android's default package list includes `tools`, which no longer exists on ubuntu-26.04 runners.
+  assert.match(native, /android-actions\/setup-android@v3\n\s+with:\n\s+packages: platform-tools/);
   assert.match(native, /hashFiles\('spoke\/clients\/android\/gradle\/wrapper\/gradle-wrapper\.jar'\) == ''/);
   assert.match(native, /gradle --no-daemon test lint assembleDebug/);
   assert.match(native, /name: \$\{\{ github\.event\.repository\.name \}\}-android-debug-apk/);

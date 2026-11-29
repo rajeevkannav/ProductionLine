@@ -4,6 +4,12 @@ All notable changes to **ProductionLine (`mogra`)** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-29
+
+### Fixed
+- `verify-android-apk` failed before Gradle ran on GitHub's `ubuntu-26.04` runners: `android-actions/setup-android` installs the removed `tools` package by default. It now asks only for `platform-tools` (the image already ships the SDK; Gradle fetches the platform the project needs). Found by JumpStart's first Android build.
+
+
 ## [0.2.2] - 2026-11-29
 
 ### Added
